@@ -692,7 +692,7 @@ void MemoryWrites::add_one(const AliasInfo& ai, const Inst* i) {
         case Op::VMem:
             if (i->ops.size() == 1 || i->ty != Ty::None) return;
             if (arch_info.arch != Arch::A64
-                || ((u32((u64(i->imm) >> 32) & 7) != 1 && u32((u64(i->imm) >> 32) & 7) != 3) || i->ops.empty())) {
+                || ((neon_form(i->imm) != NeonForm::Unary && neon_form(i->imm) != NeonForm::Tied) || i->ops.empty())) {
                 unknown = calls = true;
                 return;
             }

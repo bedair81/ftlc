@@ -2190,14 +2190,14 @@ bool vector_lane_accesses(const Module& m, Function& f) {
                         Inst* f64 = ib.make(Op::Bitcast, Ty::F64, {v});
                         ib.store(Ty::F64, dptr, f64)->tbaa = TbaaAny;
                         Inst* w2 = ib.make(Op::VToInt, Ty::I32, {v});
-                        w2->imm = i64(0x0E143C00u) | (5LL << 32);
+                        w2->imm = neon_imm(NeonForm::ToGpr, 0x0E143C00);
                         ib.store(Ty::I32, ib.offset(dptr, 8), w2)->tbaa = TbaaAny;
                     } else if (total == 8) {
                         Inst* f64 = ib.make(Op::Bitcast, Ty::F64, {v});
                         ib.store(Ty::F64, dptr, f64)->tbaa = TbaaAny;
                     } else {
                         Inst* w0 = ib.make(Op::VToInt, Ty::I32, {v});
-                        w0->imm = i64(0x0E043C00u) | (5LL << 32);
+                        w0->imm = neon_imm(NeonForm::ToGpr, 0x0E043C00);
                         ib.store(Ty::I32, dptr, w0)->tbaa = TbaaAny;
                     }
                     for (usize q = 0; q < sts.size(); ++q) kill(sts[q]), kill(lds[q]);
@@ -2223,7 +2223,7 @@ bool vector_lane_accesses(const Module& m, Function& f) {
                          : s == 4 ? (0x0E003C00u | u32(8 * j + 4) << 16)
                                   : (0x4E003C00u | u32(16 * j + 8) << 16);
                 e = b.make(Op::VToInt, it, {v});
-                e->imm = i64(umov) | (5LL << 32);
+                e->imm = neon_imm(NeonForm::ToGpr, umov);
                 if (fp) {
                     e = b.make(Op::Bitcast, i->mem, {e});
                     if (i->ty != i->mem) e = b.make(Op::FExt, i->ty, {e});

@@ -342,10 +342,9 @@ class Promoter {
         if (x->op == Op::VMem) {
             if (is_prefetch(x)) return false;
             if (arch_info.arch == Arch::A64) {
-                u32 mode = u32((u64(x->imm) >> 32) & 7);
-                if (mode == 1 && x->ops.size() == 2)
+                if (neon_form(x->imm) == NeonForm::Unary && x->ops.size() == 2)
                     return !ai.disjoint(a, x->ops[0]) || (sinks && !ai.disjoint(a, x->ops[1]));
-                if (mode == 3 && !x->ops.empty()) return !ai.disjoint(a, x->ops[0]);
+                if (neon_form(x->imm) == NeonForm::Tied && !x->ops.empty()) return !ai.disjoint(a, x->ops[0]);
             }
             return true;
         }

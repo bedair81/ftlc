@@ -2129,6 +2129,104 @@ class Lowerer {
         return m;
     }
 
+    // The builtins of <arm_neon.h>, described there. An immediate is an expression over vnimm, so fold it here:
+    // nothing else has at -O0.
+    i64 neon_constant(const Inst* c, SrcLoc loc) {
+        auto arg = [&](u32 k) { return neon_constant(c->ops[k], loc); };
+        switch (c->op) {
+            case Op::Const: return c->imm;
+            case Op::Copy:
+            case Op::SExt: return arg(0);
+            case Op::Trunc: return i32(arg(0));
+            case Op::ZExt: return u32(arg(0));
+            case Op::Add: return arg(0) + arg(1);
+            case Op::Sub: return arg(0) - arg(1);
+            case Op::And: return arg(0) & arg(1);
+            case Op::Or: return arg(0) | arg(1);
+            case Op::Shl: return i64(u64(arg(0)) << (arg(1) & 63));
+            default: fatal(loc, "a lane or immediate argument of a NEON intrinsic must be an integer constant");
+        }
+    }
+    Inst* neon_load(Inst* p, u32 bytes) {
+        Ty t = bytes == 16 ? Ty::V128 : bytes == 8 ? Ty::F64 : bytes == 4 ? Ty::F32 : Ty::I32;
+        Inst* v = emit(Op::Load, t, {p});
+        v->mem = bytes == 2 ? Ty::I16 : t;
+        if (bytes == 16) return v;
+        if (bytes != 2) return emit(Op::Bitcast, Ty::V128, {v});
+        Inst* r = emit(Op::VOp, Ty::V128, {v});
+        r->imm = neon_imm(NeonForm::FromGpr, 0x1E270000);  // fmov s, w
+        return r;
+    }
+    void neon_store(Inst* p, Inst* v, u32 bytes) {
+        if (bytes == 2) {
+            v = emit(Op::VToInt, Ty::I32, {v});
+            v->imm = neon_imm(NeonForm::ToGpr, 0x0E023C00);  // umov w, v.h[0]
+        } else if (bytes != 16) {
+            v = emit(Op::Bitcast, bytes == 8 ? Ty::F64 : Ty::F32, {v});
+        }
+        Inst* st = emit(Op::Store, Ty::None, {p, v});
+        st->mem = bytes == 2 ? Ty::I16 : v->ty;
+    }
+    Inst* neon_builtin(Expr* e, StringView n) {
+        const auto& args = e->cargs();
+        auto imm = [&](u32 k) { return neon_constant(value(args[k]), args[k]->loc); };
+        // The size of what the pointer points to; 0 for a value.
+        auto pointee = [&](const Expr* a) -> u32 {
+            while (a->kind == ExprKind::Cast && a->ty->kind == TypeKind::Ptr && a->a->ty->kind == TypeKind::Ptr) a = a->a;
+            if (a->ty->kind != TypeKind::Ptr) return 0;
+            u32 b = u32(a->ty->base->size);
+            if (b != 2 && b != 4 && b != 8 && b != 16) fatal(e->loc, "internal: a NEON operand of {} bytes", b);
+            return b;
+        };
+        auto operand = [&](const Expr* a) {
+            u32 b = pointee(a);
+            Inst* v = value(const_cast<Expr*>(a));
+            return b ? neon_load(v, b) : v;
+        };
+        if (n == "imm" && args.size() == 3) {
+            i64 v = imm(0), lo = imm(1), hi = imm(2);
+            if (v < lo || v > hi)
+                fatal(args[0]->loc, "argument value {} is outside the valid range [{}, {}]", v, lo, hi);
+            return iconst(v, Ty::I64);
+        }
+        i64 op = imm(0);
+        if (n.empty() && args.size() >= 3) {
+            Inst* d = value(args[1]);
+            Vec<Inst*> ops;
+            for (usize k = 2; k < args.size(); ++k) ops.push_back(operand(args[k]));
+            Inst* r = ops[0];
+            if (neon_form(op) != NeonForm::Copy) {
+                r = emit(Op::VOp, Ty::V128, {});
+                r->ops.assign(ops.begin(), ops.end());
+                r->imm = op;
+            }
+            neon_store(d, r, pointee(args[1]));
+            return d;
+        }
+        if (n == "g" && args.size() == 2) {
+            Inst* r = emit(Op::VToInt, Ty::I64, {operand(args[1])});
+            r->imm = neon_imm(NeonForm::ToGpr, u32(op));
+            return r;
+        }
+        if (n == "ld" && args.size() == 3) {
+            Inst* d = value(args[1]);
+            Inst* r = emit(Op::VMem, Ty::None, {d, value(args[2])});
+            r->imm = op;
+            return r;
+        }
+        if (n == "st" && args.size() == 3) {
+            Vec<Inst*> ops{value(args[1])};
+            Inst* v = value(args[2]);
+            u32 bytes = neon_reg_bytes(op);
+            for (u32 k = 0; k < neon_count(op); ++k) ops.push_back(neon_load(k ? offset(v, k * bytes) : v, bytes));
+            Inst* r = emit(Op::VMem, Ty::None, {});
+            r->ops.assign(ops.begin(), ops.end());
+            r->imm = op;
+            return r;
+        }
+        fatal(e->loc, "internal: unknown NEON builtin vn{} with {} arguments", n, args.size());
+    }
+
     Inst* vector_builtin(Expr* e) {
         if (!e->fn->runtime) return nullptr;
         StringView n = interner().name(e->fn->name);
@@ -2163,122 +2261,8 @@ class Lowerer {
             Inst* st = emit(Op::Store, Ty::None, {p, v});
             st->mem = v->ty;
         };
-        if constexpr (arch_info.arch == Arch::A64) {
-            if (n == "__builtin_ftl_vnop1" && e->cargs().size() == 3) {
-                i64 insn = constant(e->cargs()[0]);
-                Inst* d = value(e->cargs()[1]);
-                Inst* r = emit(Op::VOp, Ty::V128, {vload(value(e->cargs()[2]))});
-                r->imm = (insn & 0xFFFFFFFFLL) | (1LL << 32);
-                vstore(d, r);
-                return d;
-            }
-            if (n == "__builtin_ftl_vnop2" && e->cargs().size() == 4) {
-                i64 insn = constant(e->cargs()[0]);
-                Inst* d = value(e->cargs()[1]);
-                Inst* r = emit(Op::VOp, Ty::V128, {vload(value(e->cargs()[2])), vload(value(e->cargs()[3]))});
-                r->imm = (insn & 0xFFFFFFFFLL) | (2LL << 32);
-                vstore(d, r);
-                return d;
-            }
-            if ((n == "__builtin_ftl_vnop3" || n == "__builtin_ftl_vntbl2") && e->cargs().size() == 5) {
-                i64 insn = constant(e->cargs()[0]);
-                Inst* d = value(e->cargs()[1]);
-                Inst* r = emit(Op::VOp, Ty::V128,
-                               {vload(value(e->cargs()[2])), vload(value(e->cargs()[3])), vload(value(e->cargs()[4]))});
-                r->imm = (insn & 0xFFFFFFFFLL) | ((n == "__builtin_ftl_vntbl2" ? 4LL : 3LL) << 32);
-                vstore(d, r);
-                return d;
-            }
-            if (n == "__builtin_ftl_vld64" && e->cargs().size() == 2) {
-                Inst* d = value(e->cargs()[0]);
-                Inst* p = value(e->cargs()[1]);
-                Inst* l = emit(Op::Load, Ty::F64, {p});
-                l->mem = Ty::F64;
-                Inst* r = emit(Op::Bitcast, Ty::V128, {l});
-                vstore(d, r);
-                return d;
-            }
-            if (n == "__builtin_ftl_vst64" && e->cargs().size() == 2) {
-                Inst* p = value(e->cargs()[0]);
-                Inst* v = vload(value(e->cargs()[1]));
-                Inst* f = emit(Op::Bitcast, Ty::F64, {v});
-                Inst* s = emit(Op::Store, Ty::None, {p, f});
-                s->mem = Ty::F64;
-                return s;
-            }
-            if (n == "__builtin_ftl_vngpr" && e->cargs().size() == 3) {
-                i64 insn = constant(e->cargs()[0]);
-                Inst* d = value(e->cargs()[1]);
-                Inst* r = emit(Op::VOp, Ty::V128, {value(e->cargs()[2])});
-                r->imm = (insn & 0xFFFFFFFFLL) | (7LL << 32);
-                vstore(d, r);
-                return d;
-            }
-            if (n == "__builtin_ftl_vnins" && e->cargs().size() == 4) {
-                i64 insn = constant(e->cargs()[0]);
-                Inst* d = value(e->cargs()[1]);
-                Inst* r = emit(Op::VOp, Ty::V128, {vload(value(e->cargs()[2])), value(e->cargs()[3])});
-                r->imm = (insn & 0xFFFFFFFFLL) | (8LL << 32);
-                vstore(d, r);
-                return d;
-            }
-            if (n == "__builtin_ftl_vnint" && e->cargs().size() == 2) {
-                i64 insn = constant(e->cargs()[0]);
-                Inst* r = emit(Op::VToInt, Ty::I64, {vload(value(e->cargs()[1]))});
-                r->imm = (insn & 0xFFFFFFFFLL) | (5LL << 32);
-                return r;
-            }
-            if (n == "__builtin_ftl_vnred" && e->cargs().size() == 3) {
-                i64 insn = constant(e->cargs()[0]);
-                i64 sz = constant(e->cargs()[1]) & 3;
-                Inst* r = emit(Op::VToInt, Ty::I64, {vload(value(e->cargs()[2]))});
-                r->imm = (insn & 0xFFFFFFFFLL) | (6LL << 32) | (sz << 35);
-                return r;
-            }
-            if (n == "__builtin_ftl_vnldn" && e->cargs().size() == 3) {
-                i64 cnt = constant(e->cargs()[0]) & 7;
-                Inst* a0 = value(e->cargs()[1]);
-                Inst* a1 = value(e->cargs()[2]);
-                Inst* r = emit(Op::VMem, Ty::None, {a0, a1});
-                r->imm = cnt | (1LL << 32);
-                return r;
-            }
-            if ((n == "__builtin_ftl_vnst2v" && e->cargs().size() == 3)
-                || (n == "__builtin_ftl_vnst3v" && e->cargs().size() == 4)
-                || (n == "__builtin_ftl_vnst4v" && e->cargs().size() == 5)) {
-                i64 cnt = n[18] - '0';
-                Inst* p = value(e->cargs()[0]);
-                Vec<Inst*> ops;
-                ops.push_back(p);
-                for (usize k = 1; k < e->cargs().size(); ++k) ops.push_back(vload(value(e->cargs()[k])));
-                Inst* r = emit(Op::VMem, Ty::None, {});
-                r->ops.assign(ops.begin(), ops.end());
-                r->imm = cnt | (3LL << 32);
-                return r;
-            }
-            if (n == "__builtin_ftl_vntbl4" && e->cargs().size() == 7) {
-                i64 insn = constant(e->cargs()[0]);
-                Inst* d = value(e->cargs()[1]);
-                Inst* r = emit(Op::VOp, Ty::V128,
-                               {vload(value(e->cargs()[2])), vload(value(e->cargs()[3])),
-                                vload(value(e->cargs()[4])), vload(value(e->cargs()[5])),
-                                vload(value(e->cargs()[6]))});
-                r->imm = (insn & 0xFFFFFFFFLL) | (10LL << 32);
-                vstore(d, r);
-                return d;
-            }
-            if (n == "__builtin_ftl_vntbx4" && e->cargs().size() == 8) {
-                i64 insn = constant(e->cargs()[0]);
-                Inst* d = value(e->cargs()[1]);
-                Inst* r = emit(Op::VOp, Ty::V128,
-                               {vload(value(e->cargs()[2])), vload(value(e->cargs()[3])),
-                                vload(value(e->cargs()[4])), vload(value(e->cargs()[5])),
-                                vload(value(e->cargs()[6])), vload(value(e->cargs()[7]))});
-                r->imm = (insn & 0xFFFFFFFFLL) | (11LL << 32);
-                vstore(d, r);
-                return d;
-            }
-        }
+        if constexpr (arch_info.arch == Arch::A64)
+            if (n.starts_with("__builtin_ftl_vn")) return neon_builtin(e, n.substr(16));
         if ((n == "__builtin_ftl_vop" && e->cargs().size() == 4)
             || (n == "__builtin_ftl_vop3" && e->cargs().size() == 5)) {
             i64 enc = constant(e->cargs()[0]);
