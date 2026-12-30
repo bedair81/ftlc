@@ -1983,7 +1983,9 @@ bool Parser::build_fn_dispatchers() {
             if (!cxx() && !info.wrapper && !info.fty->variadic
                 && f->ty->params.size() - f->hidden != args_end - first)
                 continue;
-            if (!info.wrapper) {
+            // With a C file in the program, the targets include functions whose type differs only in const. call_func
+            // would reject those by the C++ rules.
+            if (!info.wrapper || vt_key(visible_func_type(f)) != sk) {
                 Expr* c = mk(ExprKind::Call, sret ? void_type : f->ty->base, loc);
                 c->fn = f;
                 use(f);
