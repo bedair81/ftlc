@@ -48,6 +48,24 @@ static constexpr struct { const char *header, *text, *fn; } kernel_header_macros
         "FSCRYPT_KEY_DESC_PREFIX \"fscrypt:\"\nFS_KEY_DESC_PREFIX FSCRYPT_KEY_DESC_PREFIX\n"
         "fscrypt_policy fscrypt_policy_v1\n",
         ""},
+    {"sound/asound.h",
+        "SNDRV_CTL_NAME_NONE \"\"\nSNDRV_CTL_NAME_PLAYBACK \"Playback \"\nSNDRV_CTL_NAME_CAPTURE \"Capture \"\n"
+        "SNDRV_CTL_NAME_IEC958_NONE \"\"\nSNDRV_CTL_NAME_IEC958_SWITCH \"Switch\"\n"
+        "SNDRV_CTL_NAME_IEC958_VOLUME \"Volume\"\nSNDRV_CTL_NAME_IEC958_DEFAULT \"Default\"\n"
+        "SNDRV_CTL_NAME_IEC958_MASK \"Mask\"\nSNDRV_CTL_NAME_IEC958_CON_MASK \"Con Mask\"\n"
+        "SNDRV_CTL_NAME_IEC958_PRO_MASK \"Pro Mask\"\nSNDRV_CTL_NAME_IEC958_PCM_STREAM \"PCM Stream\"\n"
+        "__snd_pcm_mmap_status snd_pcm_mmap_status\n__snd_pcm_mmap_control snd_pcm_mmap_control\n"
+        "__snd_pcm_sync_ptr snd_pcm_sync_ptr\n__snd_timespec timespec\n"
+        "__SNDRV_PCM_IOCTL_SYNC_PTR _IOWR('A', 0x23, struct __snd_pcm_sync_ptr)\n"
+        "__SNDRV_PCM_IOCTL_SYNC_PTR64 _IOWR('A', 0x23, struct __snd_pcm_sync_ptr64)\n",
+        "SNDRV_PROTOCOL_VERSION(major, minor, subminor) (((major) << 16) | ((minor) << 8) | (subminor))\n"
+        "SNDRV_PROTOCOL_MAJOR(version) (((version) >> 16) & 0xffff)\n"
+        "SNDRV_PROTOCOL_MINOR(version) (((version) >> 8) & 0xff)\n"
+        "SNDRV_PROTOCOL_MICRO(version) ((version) & 0xff)\n"
+        "SNDRV_PROTOCOL_INCOMPATIBLE(kversion, uversion) (((kversion) >> 8 & 0xffffff) != ((uversion) >> 8 & "
+        "0xffffff))\n"
+        "SNDRV_CTL_NAME_IEC958(expl, direction, what) \"IEC958 \" expl SNDRV_CTL_NAME_##direction "
+        "SNDRV_CTL_NAME_IEC958_##what\n"},
 };
 #endif
 

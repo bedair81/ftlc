@@ -510,7 +510,7 @@ static bool provided_linux_header(StringView n) {
         " linux/seccomp.h linux/filter.h linux/bpf_common.h linux/audit.h linux/elf-em.h asm/posix_types.h"
         " linux/io_uring/zcrx.h linux/userfaultfd.h linux/time_types.h linux/sched.h linux/utsname.h"
         " linux/fs.h linux/limits.h linux/io_uring.h"
-        " linux/fscrypt.h"
+        " linux/fscrypt.h sound/asound.h"
         " linux/fiemap.h linux/aio_abi.h linux/mempolicy.h linux/taskstats.h linux/magic.h linux/netlink.h"
         " linux/rtnetlink.h linux/if_link.h linux/if_addr.h linux/neighbour.h linux/if.h linux/openat2.h"
         " linux/xattr.h linux/ioctl.h linux/types.h linux/version.h linux/landlock.h sys/xattr.h net/if.h"

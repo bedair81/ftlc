@@ -349,3 +349,303 @@ struct fscrypt_get_key_status_arg {
   struct fscrypt_key_specifier key_spec;
   __u32 __reserved[6], status, status_flags, user_count, __out_reserved[13];
 };
+
+//@section-cr sound/asound.h
+struct snd_aes_iec958 { unsigned char status[24], subcode[147], pad, dig_subframe[4]; };
+struct snd_cea_861_aud_if { unsigned char db1_ct_cc, db2_sf_ss, db3, db4_ca, db5_dminh_lsv; };
+enum {
+  SNDRV_HWDEP_IFACE_OPL2, SNDRV_HWDEP_IFACE_OPL3, SNDRV_HWDEP_IFACE_OPL4, SNDRV_HWDEP_IFACE_SB16CSP,
+  SNDRV_HWDEP_IFACE_EMU10K1, SNDRV_HWDEP_IFACE_YSS225, SNDRV_HWDEP_IFACE_ICS2115, SNDRV_HWDEP_IFACE_SSCAPE,
+  SNDRV_HWDEP_IFACE_VX, SNDRV_HWDEP_IFACE_MIXART, SNDRV_HWDEP_IFACE_USX2Y, SNDRV_HWDEP_IFACE_EMUX_WAVETABLE,
+  SNDRV_HWDEP_IFACE_BLUETOOTH, SNDRV_HWDEP_IFACE_USX2Y_PCM, SNDRV_HWDEP_IFACE_PCXHR, SNDRV_HWDEP_IFACE_SB_RC,
+  SNDRV_HWDEP_IFACE_HDA, SNDRV_HWDEP_IFACE_USB_STREAM, SNDRV_HWDEP_IFACE_FW_DICE, SNDRV_HWDEP_IFACE_FW_FIREWORKS,
+  SNDRV_HWDEP_IFACE_FW_BEBOB, SNDRV_HWDEP_IFACE_FW_OXFW, SNDRV_HWDEP_IFACE_FW_DIGI00X, SNDRV_HWDEP_IFACE_FW_TASCAM,
+  SNDRV_HWDEP_IFACE_LINE6, SNDRV_HWDEP_IFACE_FW_MOTU, SNDRV_HWDEP_IFACE_FW_FIREFACE, SNDRV_HWDEP_IFACE_CAIAQ,
+  SNDRV_HWDEP_IFACE_LAST = 27
+};
+struct snd_hwdep_info {
+  unsigned device;
+  int card;
+  unsigned char id[64], name[80];
+  int iface;
+  unsigned char reserved[64];
+};
+struct snd_hwdep_dsp_status {
+  unsigned version;
+  unsigned char id[32];
+  unsigned num_dsps, dsp_loaded, chip_ready;
+  unsigned char reserved[16];
+};
+struct snd_hwdep_dsp_image {
+  unsigned index;
+  unsigned char name[64], *image;
+  size_t length;
+  unsigned long driver_data;
+};
+typedef unsigned long snd_pcm_uframes_t;
+typedef long snd_pcm_sframes_t;
+enum {
+  SNDRV_PCM_CLASS_GENERIC, SNDRV_PCM_CLASS_MULTI, SNDRV_PCM_CLASS_MODEM, SNDRV_PCM_CLASS_DIGITIZER,
+  SNDRV_PCM_CLASS_LAST = 3
+};
+enum { SNDRV_PCM_SUBCLASS_GENERIC_MIX, SNDRV_PCM_SUBCLASS_MULTI_MIX, SNDRV_PCM_SUBCLASS_LAST = 1 };
+enum { SNDRV_PCM_STREAM_PLAYBACK, SNDRV_PCM_STREAM_CAPTURE, SNDRV_PCM_STREAM_LAST = 1 };
+typedef int snd_pcm_access_t;
+typedef int snd_pcm_format_t;
+typedef int snd_pcm_subformat_t;
+typedef int snd_pcm_state_t;
+enum {
+  SNDRV_PCM_MMAP_OFFSET_DATA, SNDRV_PCM_MMAP_OFFSET_STATUS_OLD = 0x80000000,
+  SNDRV_PCM_MMAP_OFFSET_CONTROL_OLD = 0x81000000, SNDRV_PCM_MMAP_OFFSET_STATUS_NEW = 0x82000000,
+  SNDRV_PCM_MMAP_OFFSET_CONTROL_NEW = 0x83000000, SNDRV_PCM_MMAP_OFFSET_STATUS = 0x80000000,
+  SNDRV_PCM_MMAP_OFFSET_CONTROL = 0x81000000
+};
+union snd_pcm_sync_id { unsigned char id[16]; unsigned short id16[8]; unsigned id32[4]; };
+struct snd_pcm_info {
+  unsigned device, subdevice;
+  int stream, card;
+  unsigned char id[64], name[80], subname[32];
+  int dev_class, dev_subclass;
+  unsigned subdevices_count, subdevices_avail;
+  unsigned char pad1[16], reserved[64];
+};
+typedef int snd_pcm_hw_param_t;
+struct snd_interval { unsigned min, max, openmin : 1, openmax : 1, integer : 1, empty : 1; };
+struct snd_mask { __u32 bits[8]; };
+struct snd_pcm_hw_params {
+  unsigned flags;
+  struct snd_mask masks[3], mres[5];
+  struct snd_interval intervals[12], ires[9];
+  unsigned rmask, cmask, info, msbits, rate_num, rate_den;
+  snd_pcm_uframes_t fifo_size;
+  unsigned char sync[16], reserved[48];
+};
+enum { SNDRV_PCM_TSTAMP_NONE, SNDRV_PCM_TSTAMP_ENABLE, SNDRV_PCM_TSTAMP_LAST = 1 };
+struct snd_pcm_sw_params {
+  int tstamp_mode;
+  unsigned period_step, sleep_min;
+  snd_pcm_uframes_t avail_min, xfer_align, start_threshold, stop_threshold, silence_threshold, silence_size;
+  snd_pcm_uframes_t boundary;
+  unsigned proto, tstamp_type;
+  unsigned char reserved[56];
+};
+struct snd_pcm_channel_info { unsigned channel; __kernel_off_t offset; unsigned first, step; };
+enum {
+  SNDRV_PCM_AUDIO_TSTAMP_TYPE_COMPAT, SNDRV_PCM_AUDIO_TSTAMP_TYPE_DEFAULT, SNDRV_PCM_AUDIO_TSTAMP_TYPE_LINK,
+  SNDRV_PCM_AUDIO_TSTAMP_TYPE_LINK_ABSOLUTE, SNDRV_PCM_AUDIO_TSTAMP_TYPE_LINK_ESTIMATED,
+  SNDRV_PCM_AUDIO_TSTAMP_TYPE_LINK_SYNCHRONIZED, SNDRV_PCM_AUDIO_TSTAMP_TYPE_LAST = 5
+};
+typedef struct { unsigned char pad[4]; } __time_pad;
+struct snd_pcm_status {
+  snd_pcm_state_t state;
+  __time_pad pad1;
+  struct timespec trigger_tstamp, tstamp;
+  snd_pcm_uframes_t appl_ptr, hw_ptr;
+  snd_pcm_sframes_t delay;
+  snd_pcm_uframes_t avail, avail_max, overrange;
+  snd_pcm_state_t suspended_state;
+  __u32 audio_tstamp_data;
+  struct timespec audio_tstamp, driver_tstamp;
+  __u32 audio_tstamp_accuracy;
+  unsigned char reserved[20];
+};
+struct __snd_timespec64 { __s64 tv_sec, tv_nsec; };
+struct snd_pcm_mmap_status {
+  snd_pcm_state_t state;
+  int pad1;
+  snd_pcm_uframes_t hw_ptr;
+  struct timespec tstamp;
+  snd_pcm_state_t suspended_state;
+  struct timespec audio_tstamp;
+};
+struct snd_pcm_mmap_control { snd_pcm_uframes_t appl_ptr, avail_min; };
+struct snd_pcm_sync_ptr {
+  unsigned flags;
+  union { struct snd_pcm_mmap_status status; unsigned char reserved[64]; } s;
+  union { struct snd_pcm_mmap_control control; unsigned char reserved[64]; } c;
+};
+struct __snd_pcm_mmap_status64 {
+  snd_pcm_state_t state;
+  __u32 pad1;
+  snd_pcm_uframes_t hw_ptr;
+  struct __snd_timespec64 tstamp;
+  snd_pcm_state_t suspended_state;
+  __u32 pad3;
+  struct __snd_timespec64 audio_tstamp;
+};
+struct __snd_pcm_mmap_control64 { snd_pcm_uframes_t appl_ptr, avail_min; };
+struct __snd_pcm_sync_ptr64 {
+  __u32 flags, pad1;
+  union { struct __snd_pcm_mmap_status64 status; unsigned char reserved[64]; } s;
+  union { struct __snd_pcm_mmap_control64 control; unsigned char reserved[64]; } c;
+};
+struct snd_xferi { snd_pcm_sframes_t result; void* buf; snd_pcm_uframes_t frames; };
+struct snd_xfern { snd_pcm_sframes_t result; void** bufs; snd_pcm_uframes_t frames; };
+enum {
+  SNDRV_PCM_TSTAMP_TYPE_GETTIMEOFDAY, SNDRV_PCM_TSTAMP_TYPE_MONOTONIC, SNDRV_PCM_TSTAMP_TYPE_MONOTONIC_RAW,
+  SNDRV_PCM_TSTAMP_TYPE_LAST = 2
+};
+enum {
+  SNDRV_CHMAP_UNKNOWN, SNDRV_CHMAP_NA, SNDRV_CHMAP_MONO, SNDRV_CHMAP_FL, SNDRV_CHMAP_FR, SNDRV_CHMAP_RL,
+  SNDRV_CHMAP_RR, SNDRV_CHMAP_FC, SNDRV_CHMAP_LFE, SNDRV_CHMAP_SL, SNDRV_CHMAP_SR, SNDRV_CHMAP_RC, SNDRV_CHMAP_FLC,
+  SNDRV_CHMAP_FRC, SNDRV_CHMAP_RLC, SNDRV_CHMAP_RRC, SNDRV_CHMAP_FLW, SNDRV_CHMAP_FRW, SNDRV_CHMAP_FLH,
+  SNDRV_CHMAP_FCH, SNDRV_CHMAP_FRH, SNDRV_CHMAP_TC, SNDRV_CHMAP_TFL, SNDRV_CHMAP_TFR, SNDRV_CHMAP_TFC,
+  SNDRV_CHMAP_TRL, SNDRV_CHMAP_TRR, SNDRV_CHMAP_TRC, SNDRV_CHMAP_TFLC, SNDRV_CHMAP_TFRC, SNDRV_CHMAP_TSL,
+  SNDRV_CHMAP_TSR, SNDRV_CHMAP_LLFE, SNDRV_CHMAP_RLFE, SNDRV_CHMAP_BC, SNDRV_CHMAP_BLC, SNDRV_CHMAP_BRC,
+  SNDRV_CHMAP_LAST = 36
+};
+enum { SNDRV_RAWMIDI_STREAM_OUTPUT, SNDRV_RAWMIDI_STREAM_INPUT, SNDRV_RAWMIDI_STREAM_LAST = 1 };
+struct snd_rawmidi_info {
+  unsigned device, subdevice;
+  int stream, card;
+  unsigned flags;
+  unsigned char id[64], name[80], subname[32];
+  unsigned subdevices_count, subdevices_avail;
+  int tied_device;
+  unsigned char reserved[60];
+};
+struct snd_rawmidi_framing_tstamp {
+  __ftl_packed __u8 frame_type, length, reserved[2];
+  __u32 tv_nsec;
+  __u64 tv_sec;
+  __u8 data[16];
+};
+struct snd_rawmidi_params {
+  int stream;
+  size_t buffer_size, avail_min;
+  unsigned no_active_sensing : 1, mode;
+  unsigned char reserved[12];
+};
+struct snd_rawmidi_status {
+  int stream;
+  __time_pad pad1;
+  struct timespec tstamp;
+  size_t avail, xruns;
+  unsigned char reserved[16];
+};
+struct snd_ump_endpoint_info {
+  __ftl_packed int card, device;
+  unsigned flags, protocol_caps, protocol, num_blocks;
+  unsigned short version, family_id, model_id;
+  unsigned manufacturer_id;
+  unsigned char sw_revision[4];
+  unsigned short padding;
+  unsigned char name[128], product_id[128], reserved[32];
+};
+struct snd_ump_block_info {
+  __ftl_packed int card, device;
+  unsigned char block_id, direction, active, first_group, num_groups, midi_ci_version, sysex8_streams, ui_hint;
+  unsigned flags;
+  unsigned char name[128], reserved[32];
+};
+enum {
+  SNDRV_TIMER_CLASS_NONE = -1, SNDRV_TIMER_CLASS_SLAVE, SNDRV_TIMER_CLASS_GLOBAL, SNDRV_TIMER_CLASS_CARD,
+  SNDRV_TIMER_CLASS_PCM, SNDRV_TIMER_CLASS_LAST = 3
+};
+enum {
+  SNDRV_TIMER_SCLASS_NONE, SNDRV_TIMER_SCLASS_APPLICATION, SNDRV_TIMER_SCLASS_SEQUENCER,
+  SNDRV_TIMER_SCLASS_OSS_SEQUENCER, SNDRV_TIMER_SCLASS_LAST = 3
+};
+struct snd_timer_id { int dev_class, dev_sclass, card, device, subdevice; };
+struct snd_timer_ginfo {
+  struct snd_timer_id tid;
+  unsigned flags;
+  int card;
+  unsigned char id[64], name[80];
+  unsigned long reserved0, resolution, resolution_min, resolution_max;
+  unsigned clients;
+  unsigned char reserved[32];
+};
+struct snd_timer_gparams {
+  struct snd_timer_id tid;
+  unsigned long period_num, period_den;
+  unsigned char reserved[32];
+};
+struct snd_timer_gstatus {
+  struct snd_timer_id tid;
+  unsigned long resolution, resolution_num, resolution_den;
+  unsigned char reserved[32];
+};
+struct snd_timer_select { struct snd_timer_id id; unsigned char reserved[32]; };
+struct snd_timer_info {
+  unsigned flags;
+  int card;
+  unsigned char id[64], name[80];
+  unsigned long reserved0, resolution;
+  unsigned char reserved[64];
+};
+struct snd_timer_params {
+  unsigned flags, ticks, queue_size, reserved0, filter;
+  unsigned char reserved[60];
+};
+struct snd_timer_status {
+  struct timespec tstamp;
+  unsigned resolution, lost, overrun, queue;
+  unsigned char reserved[64];
+};
+struct snd_timer_uinfo { __u64 resolution; int fd; unsigned id; unsigned char reserved[16]; };
+struct snd_timer_read { unsigned resolution, ticks; };
+enum {
+  SNDRV_TIMER_EVENT_RESOLUTION, SNDRV_TIMER_EVENT_TICK, SNDRV_TIMER_EVENT_START, SNDRV_TIMER_EVENT_STOP,
+  SNDRV_TIMER_EVENT_CONTINUE, SNDRV_TIMER_EVENT_PAUSE, SNDRV_TIMER_EVENT_EARLY, SNDRV_TIMER_EVENT_SUSPEND,
+  SNDRV_TIMER_EVENT_RESUME, SNDRV_TIMER_EVENT_MSTART = 12, SNDRV_TIMER_EVENT_MSTOP, SNDRV_TIMER_EVENT_MCONTINUE,
+  SNDRV_TIMER_EVENT_MPAUSE, SNDRV_TIMER_EVENT_MSUSPEND = 17, SNDRV_TIMER_EVENT_MRESUME
+};
+struct snd_timer_tread {
+  int event;
+  __time_pad pad1;
+  struct timespec tstamp;
+  unsigned val;
+  __time_pad pad2;
+};
+struct snd_ctl_card_info {
+  int card, pad;
+  unsigned char id[16], driver[16], name[32], longname[80], reserved_[16], mixername[80], components[128];
+};
+enum { SND_CTL_CARD_BTYPE_COMPONENTS = 1 };
+struct snd_ctl_card_bytes { __u32 type, data_allocated, data_len, reserved; __u64 data; };
+typedef int snd_ctl_elem_type_t;
+typedef int snd_ctl_elem_iface_t;
+struct snd_ctl_elem_id {
+  unsigned numid;
+  snd_ctl_elem_iface_t iface;
+  unsigned device, subdevice;
+  unsigned char name[44];
+  unsigned index;
+};
+struct snd_ctl_elem_list {
+  unsigned offset, space, used, count;
+  struct snd_ctl_elem_id* pids;
+  unsigned char reserved[50];
+};
+struct snd_ctl_elem_info {
+  struct snd_ctl_elem_id id;
+  snd_ctl_elem_type_t type;
+  unsigned access, count;
+  __kernel_pid_t owner;
+  union {
+    struct { long min, max, step; } integer;
+    struct { long long min, max, step; } integer64;
+    struct { unsigned items, item; char name[64]; __u64 names_ptr; unsigned names_length; } enumerated;
+    unsigned char reserved[128];
+  } value;
+  unsigned char reserved[64];
+};
+struct snd_ctl_elem_value {
+  struct snd_ctl_elem_id id;
+  unsigned indirect : 1;
+  union {
+    union { long value[128], *value_ptr; } integer;
+    union { long long value[64], *value_ptr; } integer64;
+    union { unsigned item[128], *item_ptr; } enumerated;
+    union { unsigned char data[512], *data_ptr; } bytes;
+    struct snd_aes_iec958 iec958;
+  } value;
+  unsigned char reserved[128];
+};
+struct snd_ctl_tlv { unsigned numid, length, tlv[]; };
+enum sndrv_ctl_event_type { SNDRV_CTL_EVENT_ELEM, SNDRV_CTL_EVENT_LAST = 0 };
+struct snd_ctl_event {
+  int type;
+  union { struct { unsigned mask; struct snd_ctl_elem_id id; } elem; unsigned char data8[60]; } data;
+};

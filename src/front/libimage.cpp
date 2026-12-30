@@ -2420,7 +2420,6 @@ struct Filter {
                 for (const String& t : {n + "f", n + "l", c, c + "f", c + "l"}) want_name(t);
             }
         for (const String& h : lx.includes) {
-            if (!h.starts_with("linux/")) continue;
             bool netlink = h == "linux/netlink.h" || h == "linux/neighbour.h" || h == "linux/genetlink.h";
             StringView names = h == "linux/rtnetlink.h" ? " nlmsghdr rtattr rtmsg rtnexthop tcmsg ifinfomsg ifaddrmsg "
                              : h == "linux/if_link.h"   ? " nlmsghdr rtattr ifinfomsg "
@@ -2428,6 +2427,8 @@ struct Filter {
                              : netlink                  ? " nlmsghdr "
                              : h == "linux/input.h"     ? " input_absinfo "
                              : h == "linux/fscrypt.h"   ? " fscrypt_policy_v1 "
+                             : h == "sound/asound.h"
+                                 ? " snd_pcm_mmap_status snd_pcm_mmap_control snd_pcm_sync_ptr timespec "
                                                         : "";
             for (StringView w : split(names, ' '))
                 if (!w.empty()) want_name(w);

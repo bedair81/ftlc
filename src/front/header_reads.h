@@ -56,6 +56,7 @@ static constexpr struct { StringView header, includes; } header_reads[] = {
     {"ndbm.h", "stdio.h time.h"},
     {"pthread.h", "sched.h time.h"},
     {"resolv.h", "stdio.h sys/param.h"},
+    {"sound/asound.h", "stdlib.h time.h"},
     {"spawn.h", "sched.h"},
     {"stdio_ext.h", "stdio.h"},
     {"sys/fcntl.h", "fcntl.h"},
