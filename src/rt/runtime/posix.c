@@ -1445,7 +1445,16 @@ typedef struct {
     };
     struct { long si_band; int si_fd; };
     struct { int si_timerid, si_overrun; };
+#if defined(__linux__)
+    struct {
+      void* si_addr;
+      short si_addr_lsb;
+      union { struct { void *si_lower, *si_upper; }; unsigned si_pkey; };
+    };
+    struct { void* si_call_addr; int si_syscall; unsigned si_arch; };
+#else
     void* si_addr;
+#endif
   };
 } siginfo_t;
 struct sigaction {

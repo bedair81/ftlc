@@ -6,11 +6,14 @@
 #include <linux/if_bridge.h>
 #include <linux/if_ppp.h>
 #include <linux/if_slip.h>
+#include <linux/ptrace.h>
 #include <linux/serial.h>
 #include <linux/time_types.h>
 #include <linux/tiocl.h>
+#include <sched.h>
 #include <sys/ioctl.h>
 #include <sys/prctl.h>
+#include <sys/ptrace.h>
 #include <sys/rseq.h>
 #ifndef SHF_COMPRESSED
 struct Elf64_Chdr {
@@ -65,4 +68,26 @@ static struct rseq area;
 #define SECBIT_NOROOT 1
 #endif
 static_assert(sizeof(sock_filter) == 2 && SECBIT_NOROOT == 1 && PR_SET_SECCOMP == 22 && PR_SET_SECUREBITS == 28);
+#ifdef PTRACE_GET_SYSCALL_INFO
+static ptrace_syscall_info info;
+#endif
+#if defined(PTRACE_PEEKSIGINFO) || defined(PTRACE_SECCOMP_GET_METADATA)
+static ptrace_peeksiginfo_args which;
+static seccomp_metadata metadata;
+#endif
+#ifdef PT_ARCH_PRCTL
+static int request = ARCH_GET_FS;
+#endif
+#if !defined(PTRACE_GETREGSET) && !defined(PT_GETREGS)
+struct user_regs_struct {
+    unsigned long pc;
+};
+#endif
+static_assert(sizeof(user_regs_struct) == 8 && PTRACE_GETREGSET == 0x4204);
+#ifndef SCHED_ATTR_SIZE_VER0
+struct sched_attr {
+    unsigned size;
+};
+#endif
+static_assert(sched_attr{SCHED_ATTR_SIZE_VER0}.size == 48);
 int main() {}

@@ -509,7 +509,7 @@ static bool provided_linux_header(StringView n) {
         " linux/fiemap.h linux/aio_abi.h linux/mempolicy.h linux/taskstats.h linux/magic.h linux/netlink.h"
         " linux/rtnetlink.h linux/if_link.h linux/if_addr.h linux/neighbour.h linux/if.h linux/openat2.h"
         " linux/xattr.h linux/ioctl.h linux/types.h linux/version.h linux/landlock.h sys/xattr.h net/if.h"
-        " linux/prctl.h ";
+        " linux/prctl.h sys/fsuid.h ";
     return listed_word(names, n);
 #else
     (void)n;
@@ -1597,6 +1597,26 @@ static void header_gated_macros(I&& included, T&& text, F&& fn, N&& intm, bool u
              "LANDLOCK_ACCESS_FS_IOCTL_DEV (1ULL << 15)\nLANDLOCK_ACCESS_NET_BIND_TCP (1ULL << 0)\n"
              "LANDLOCK_ACCESS_NET_CONNECT_TCP (1ULL << 1)\nLANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET (1ULL << 0)\n"
              "LANDLOCK_SCOPE_SIGNAL (1ULL << 1)\n");
+#if defined(FTL_OS_LINUX)
+    // Without the requests whose struct or names the library lacks, such as PTRACE_GETREGSET and PT_ARCH_PRCTL: a
+    // program that finds no such name often declares them itself.
+    if (included("sys/ptrace.h")) {
+        text("PT_TRACE_ME PTRACE_TRACEME\nPT_READ_I PTRACE_PEEKTEXT\nPT_READ_D PTRACE_PEEKDATA\n"
+             "PT_READ_U PTRACE_PEEKUSER\nPT_WRITE_I PTRACE_POKETEXT\nPT_WRITE_D PTRACE_POKEDATA\n"
+             "PT_WRITE_U PTRACE_POKEUSER\nPT_CONTINUE PTRACE_CONT\nPT_KILL PTRACE_KILL\nPT_STEP PTRACE_SINGLESTEP\n"
+             "PT_ATTACH PTRACE_ATTACH\nPT_DETACH PTRACE_DETACH\nPT_SYSCALL PTRACE_SYSCALL\nPT_SYSEMU PTRACE_SYSEMU\n"
+             "PT_SYSEMU_SINGLESTEP PTRACE_SYSEMU_SINGLESTEP\nPT_SETOPTIONS PTRACE_SETOPTIONS\n"
+             "PT_GETEVENTMSG PTRACE_GETEVENTMSG\nPT_GETSIGINFO PTRACE_GETSIGINFO\nPT_SETSIGINFO PTRACE_SETSIGINFO\n"
+             "PTRACE_SEIZE PTRACE_SEIZE\n"
+             "PTRACE_INTERRUPT PTRACE_INTERRUPT\nPTRACE_LISTEN PTRACE_LISTEN\n"
+             "PTRACE_GETSIGMASK PTRACE_GETSIGMASK\nPTRACE_SETSIGMASK PTRACE_SETSIGMASK\n");
+#if defined(FTL_ARCH_X64)
+        text("PT_STEPBLOCK PTRACE_SINGLEBLOCK\n");
+#else
+        text("PT_PEEKMTETAGS PTRACE_PEEKMTETAGS\nPT_POKEMTETAGS PTRACE_POKEMTETAGS\n");
+#endif
+    }
+#endif
 #if !defined(FTL_OS_MACOS)
     bool joystick = uapi && included("linux/joystick.h"), input = uapi && included("linux/input.h"),
          hidraw = uapi && included("linux/hidraw.h");

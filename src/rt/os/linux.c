@@ -1326,6 +1326,21 @@ int tcgetpgrp(int fd) {
 }
 int tcsetpgrp(int fd, int pgrp) { return ioctl(fd, 0x5410, &pgrp); }
 #if !defined(__ftl_host_os__)
+int getcpu(unsigned* cpu, unsigned* node) {
+  return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_getcpu, (long)cpu, (long)node, 0L));
+}
+int tgkill(int pid, int tid, int sig) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_tgkill, pid, tid, sig)); }
+int setresuid(unsigned r, unsigned e, unsigned s) {
+  return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_setresuid, (long)(int)r, (long)(int)e, (long)(int)s));
+}
+int setresgid(unsigned r, unsigned e, unsigned s) {
+  return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_setresgid, (long)(int)r, (long)(int)e, (long)(int)s));
+}
+int execveat(int dir, const char* path, char* const* argv, char* const* envp, int flags) {
+  return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_execveat, dir, (long)path, (long)argv, (long)envp, flags));
+}
+int acct(const char* path) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(163, 89), (long)path)); }
+int vhangup(void) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(153, 58))); }
 int ttyname_r(int fd, char* buf, unsigned long n) {
   if (!isatty(fd)) return errno;
   char path[32] = "/proc/self/fd/";
