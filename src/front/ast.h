@@ -550,7 +550,7 @@ struct Expr {
     bool moved = false;
     bool vec_elem : 1 = false;
     bool eager_select : 1 = false;
-    SrcLoc loc;
+    SrcLoc loc;  // same_cleanup in lower.cpp compares what is before this as bytes and the rest by name
     Type* ty;
     union {
         i64 ival = 0;

@@ -1901,43 +1901,84 @@ class Lowerer {
             if (cleanup_tests_pending_exception(a)) return true;
         return false;
     }
-    void unwind(Expr* cleanup) {
-        bool park = prog_.exc_parked && cleanup_tests_pending_exception(cleanup);
-        Inst* parked = nullptr;
-        Inst* obj_addr = nullptr;
-        Inst* type_addr = nullptr;
-        Inst* obj = nullptr;
-        Inst* type = nullptr;
-        if (park && prog_.exc_obj && prog_.exc_type) {
-            obj_addr = global_addr(prog_.exc_obj->id);
-            type_addr = global_addr(prog_.exc_type->id);
-            obj = load(prog_.exc_obj->ty, obj_addr);
-            type = load(prog_.exc_type->ty, type_addr);
-        }
-        if (park) {
+    static u64 cleanup_hash(const Expr* e) {
+        if (!e) return 1;
+        u64 h = u64(e->kind) ^ u64(e->ival) << 8 ^ reinterpret_cast<uptr>(e->var);
+        for (const Expr* x : {e->a, e->b, e->third()})
+            h = h * 0x100000001b3 + cleanup_hash(x);
+        for (const Expr* x : e->cargs()) h = h * 0x100000001b3 + cleanup_hash(x);
+        return h;
+    }
+    // Whether two cleanups do the same. Has to compare every field of Expr but `loc`, because steps that are the same
+    // share their code.
+    static bool same_cleanup(const Expr* a, const Expr* b) {
+        if (!a || !b || a == b) return a == b;
+        return std::memcmp(a, b, offsetof(Expr, loc)) == 0 && a->kind != ExprKind::StmtExpr && a->ty == b->ty
+            && a->ival == b->ival && a->var == b->var
+            && same_cleanup(a->a, b->a) && same_cleanup(a->b, b->b) && same_cleanup(a->third(), b->third())
+            && equal(a->cargs(), b->cargs(), same_cleanup);
+    }
+    static void cleanup_steps(Expr* e, Vec<Expr*>& steps) {
+        for (; e->kind == ExprKind::Comma; e = e->b) cleanup_steps(e->a, steps);
+        if (e->kind != ExprKind::Int) steps.push_back(e);
+    }
+    struct CleanupStep {
+        Block* next;
+        const Expr* what;  // null for the step that puts the exception back
+        Block* code;
+    };
+    UnorderedMap<u64, Vec<CleanupStep>> cleanup_code_;
+    // The block that does `what` and goes on to `next`. Every place that ends in the same steps shares their code.
+    template <class Emit> Block* cleanup_step(Block* next, const Expr* what, Emit emit_step) {
+        Vec<CleanupStep>& made = cleanup_code_[cleanup_hash(what) * 31 + reinterpret_cast<uptr>(next)];
+        for (const CleanupStep& s : made)
+            if (s.next == next && same_cleanup(s.what, what)) return s.code;
+        Block* code = new_block();
+        made.push_back({next, what, code});
+        Block* saved = cur_;
+        set_block(code);
+        emit_step();
+        br(next);
+        set_block(saved);
+        return code;
+    }
+    Inst* kept_exc_[2] = {};
+    // Does the steps of `cleanup` with the exception put aside if they look at it, and goes on to `to`.
+    void unwind(Expr* cleanup, Block* to) {
+        if (prog_.exc_parked && cleanup_tests_pending_exception(cleanup)) {
+            const Var* const exc[2] = {prog_.exc_obj, prog_.exc_type};
+            const bool keep = exc[0] && exc[1];
+            auto count_parked = [&](Op op) {
+                Inst* parked = global_addr(prog_.exc_parked->id);
+                store(Types::int_type, parked, emit(op, Ty::I32, {load(Types::int_type, parked), iconst(1, Ty::I32)}));
+            };
+            for (int k = 0; keep && k < 2; ++k) {
+                if (!kept_exc_[k]) kept_exc_[k] = new_alloca(8, 8);
+                store(exc[k]->ty, kept_exc_[k], load(exc[k]->ty, global_addr(exc[k]->id)));
+            }
             store(Types::int_type, exc_flag_addr(), iconst(0, Ty::I32));
-            parked = global_addr(prog_.exc_parked->id);
-            store(
-                Types::int_type, parked, emit(Op::Add, Ty::I32, {load(Types::int_type, parked), iconst(1, Ty::I32)})
-            );
+            count_parked(Op::Add);
+            to = cleanup_step(to, nullptr, [&] {
+                count_parked(Op::Sub);
+                if (prog_.uncaught) {
+                    Block* second = new_block();
+                    Block* cont = new_block();
+                    Inst* flag = load(Types::int_type, exc_flag_addr());
+                    cond_br(emit(Op::Ne, Ty::I32, {flag, iconst(0, Ty::I32)}), second, cont);
+                    set_block(second);
+                    emit(Op::Call, Ty::None)->callee = func_of(prog_.uncaught);
+                    br(cont);
+                    set_block(cont);
+                }
+                for (int k = 0; keep && k < 2; ++k)
+                    store(exc[k]->ty, global_addr(exc[k]->id), load(exc[k]->ty, kept_exc_[k]));
+                store(Types::int_type, exc_flag_addr(), iconst(1, Ty::I32));
+            });
         }
-        value(cleanup);
-        if (!park) return;
-        store(Types::int_type, parked, emit(Op::Sub, Ty::I32, {load(Types::int_type, parked), iconst(1, Ty::I32)}));
-        if (prog_.uncaught) {
-            Block* second = new_block();
-            Block* cont = new_block();
-            cond_br(emit(Op::Ne, Ty::I32, {load(Types::int_type, exc_flag_addr()), iconst(0, Ty::I32)}), second, cont);
-            set_block(second);
-            emit(Op::Call, Ty::None)->callee = func_of(prog_.uncaught);
-            br(cont);
-            set_block(cont);
-        }
-        if (obj) {
-            store(prog_.exc_obj->ty, obj_addr, obj);
-            store(prog_.exc_type->ty, type_addr, type);
-        }
-        store(Types::int_type, exc_flag_addr(), iconst(1, Ty::I32));
+        Vec<Expr*> steps;
+        cleanup_steps(cleanup, steps);
+        for (Expr* s : std::views::reverse(steps)) to = cleanup_step(to, s, [&] { value(s); });
+        br(to);
     }
     void exc_check(Expr* cleanup, bool always = false) {
         Block* l = new_block();
@@ -1950,8 +1991,8 @@ class Lowerer {
         }
         set_block(l);
         bool terminate = landings_.empty() && src_->strict_noexcept && prog_.uncaught;
-        if (cleanup->kind != ExprKind::Int && !terminate) unwind(cleanup);
-        br(landing());
+        if (terminate) br(landing());
+        else unwind(cleanup, landing());
         set_block(cont);
     }
     void try_stmt(Stmt* s) {
@@ -1978,8 +2019,8 @@ class Lowerer {
             br(after);
             set_block(next);
         }
-        if (Expr* cleanup = s->try_cleanup(); cleanup && cleanup->kind != ExprKind::Int) unwind(cleanup);
-        br(landing());
+        if (Expr* cleanup = s->try_cleanup()) unwind(cleanup, landing());
+        else br(landing());
         set_block(after);
     }
 
