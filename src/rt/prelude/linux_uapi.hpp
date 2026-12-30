@@ -649,3 +649,61 @@ struct snd_ctl_event {
   int type;
   union { struct { unsigned mask; struct snd_ctl_elem_id id; } elem; unsigned char data8[60]; } data;
 };
+
+//@section-cr linux/kcmp.h
+enum kcmp_type {
+  KCMP_FILE, KCMP_VM, KCMP_FILES, KCMP_FS, KCMP_SIGHAND, KCMP_IO, KCMP_SYSVSEM, KCMP_EPOLL_TFD, KCMP_TYPES
+};
+struct kcmp_epoll_slot { __u32 efd, tfd, toff; };
+
+//@section-cr asm/ipcbuf.h
+struct ipc64_perm {
+  __kernel_key_t key;
+  __kernel_uid32_t uid;
+  __kernel_gid32_t gid;
+  __kernel_uid32_t cuid;
+  __kernel_gid32_t cgid;
+  __kernel_mode_t mode;
+  unsigned char __pad1[0];
+  unsigned short seq, __pad2;
+  __kernel_ulong_t __unused1, __unused2;
+};
+
+//@section-cr asm/sembuf.h
+#if defined(__x86_64__)
+struct semid64_ds {
+  struct ipc64_perm sem_perm;
+  long sem_otime;
+  unsigned long __unused1;
+  long sem_ctime;
+  unsigned long __unused2, sem_nsems, __unused3, __unused4;
+};
+#else
+struct semid64_ds {
+  struct ipc64_perm sem_perm;
+  long sem_otime, sem_ctime;
+  unsigned long sem_nsems, __unused3, __unused4;
+};
+#endif
+
+//@section-cr asm/shmbuf.h
+struct shmid64_ds {
+  struct ipc64_perm shm_perm;
+  __kernel_size_t shm_segsz;
+  long shm_atime, shm_dtime, shm_ctime;
+  __kernel_pid_t shm_cpid, shm_lpid;
+  unsigned long shm_nattch, __unused4, __unused5;
+};
+struct shminfo64 {
+  unsigned long shmmax, shmmin, shmmni, shmseg, shmall, __unused1, __unused2, __unused3, __unused4;
+};
+
+//@section-cr asm/msgbuf.h
+struct msqid64_ds {
+  struct ipc64_perm msg_perm;
+  long msg_stime, msg_rtime, msg_ctime;
+  union { unsigned long msg_cbytes, __msg_cbytes; }; // <sys/msg.h> defines the first as the second
+  unsigned long msg_qnum, msg_qbytes;
+  __kernel_pid_t msg_lspid, msg_lrpid;
+  unsigned long __unused4, __unused5;
+};
