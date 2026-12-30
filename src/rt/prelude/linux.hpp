@@ -149,6 +149,31 @@ int swapon(const char* path, int flags) {
 }
 int swapoff(const char* path) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(168, 225), (long)path)); }
 
+//@section-cr sys/mman.h
+int mlock2(const void* a, unsigned long n, unsigned flags) {
+  return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(325, 284), (long)a, (long)n, flags));
+}
+int mlockall(int flags) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(151, 230), flags)); }
+int munlockall(void) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(152, 231))); }
+int pkey_alloc(unsigned flags, unsigned rights) {
+  return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(330, 289), flags, rights));
+}
+int pkey_free(int key) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(331, 290), key)); }
+int pkey_mprotect(void* a, unsigned long n, int prot, int key) {
+  if (key == -1) return mprotect(a, n, prot);
+  return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(329, 288), (long)a, (long)n, prot, key));
+}
+int mseal(void* a, unsigned long n, unsigned long flags) {
+  return (int)__ftl_sysret(__builtin_syscall(462, (long)a, (long)n, (long)flags));
+}
+int remap_file_pages(void* a, unsigned long n, int prot, unsigned long page, int flags) {
+  return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(216, 234), (long)a, (long)n, prot, (long)page, flags));
+}
+long process_madvise(int pidfd, const struct iovec* v, unsigned long n, int advice, unsigned flags) {
+  return __ftl_sysret(__builtin_syscall(440, pidfd, (long)v, (long)n, advice, flags));
+}
+int process_mrelease(int pidfd, unsigned flags) { return (int)__ftl_sysret(__builtin_syscall(448, pidfd, flags)); }
+
 //@section-cr linux/prctl.h
 struct prctl_mm_map {
   __u64 start_code, end_code, start_data, end_data, start_brk, brk, start_stack;

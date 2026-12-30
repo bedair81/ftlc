@@ -12,6 +12,7 @@
 #include <linux/tiocl.h>
 #include <sched.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/ptrace.h>
 #include <sys/rseq.h>
@@ -90,4 +91,8 @@ struct sched_attr {
 };
 #endif
 static_assert(sched_attr{SCHED_ATTR_SIZE_VER0}.size == 48);
-int main() {}
+#ifndef PKEY_DISABLE_ACCESS
+static int pkey_set(int, unsigned) { return 0; }
+#endif
+static_assert(PKEY_DISABLE_ACCESS == 1);
+int main() { return pkey_set(0, 0); }
