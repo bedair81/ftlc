@@ -1621,6 +1621,7 @@ void add_implied_algorithm_header(StringView src, Vec<StringView>& headers) {
     static constexpr struct {
         StringView h, from[5], words[10];
     } vias[] = {{"deque", {"regex"}, {"deque"}},
+        {"map", {"regex"}, {"map"}},
         {"@wregex", {"regex"},
          {"basic_regex", "wregex", "regex_iterator", "wcregex_iterator", "wsregex_iterator", "regex_token_iterator",
           "wcregex_token_iterator", "wsregex_token_iterator", "wcmatch", "wsmatch"}},
