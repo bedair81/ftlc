@@ -648,9 +648,9 @@ void Parser::write_const(Var* g, Type* ty, Expr* e, u32 off) {
     bool no_layout_yet = u64(off) + ty->size > g->cdata().size();
     if (no_layout_yet) fatal(e->loc, "initializer of a variable whose type is incomplete");
     if (e->kind == ExprKind::InitList) {
-        if (ty->is_class() && ty->size == 0 && !e->args().empty())
+        if (ty->is_class() && !ty->sd->complete && !e->args().empty())
             fatal(e->loc, "initializer of a variable whose type is incomplete");
-        if (ty->kind == TypeKind::Array && ty->size == 0 && !e->args().empty())
+        if (ty->kind == TypeKind::Array && ty->count <= 0 && !e->args().empty())
             fatal(e->loc, "initialization of a flexible array member in a nested object");
         for (usize i = 0; i < e->args().size(); ++i) {
             if (ty->is_class() && ty->sd->fields[i].bit_width) {
@@ -672,7 +672,7 @@ void Parser::write_const(Var* g, Type* ty, Expr* e, u32 off) {
                                                 : off + ty->sd->fields[i].offset;
             Type* ft = ty->kind == TypeKind::Array ? ty->base : ty->sd->fields[i].ty;
             Expr* a = e->args()[i];
-            if (ft->kind == TypeKind::Array && ft->size == 0 && ty == g->ty && off == 0
+            if (ft->kind == TypeKind::Array && ft->size == 0 && ty == g->ty && ty->is_class() && off == 0
                 && i + 1 == ty->sd->fields.size()
                 && (a->kind == ExprKind::InitList || (a->kind == ExprKind::Str && ft->base->size == 1))) {
                 usize n = a->kind == ExprKind::InitList ? a->args().size() : lx_.strings[a->ival].size() + 1;

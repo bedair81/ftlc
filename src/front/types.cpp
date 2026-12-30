@@ -32,13 +32,17 @@ Vec<Stmt*>& Stmt::list_slow() {
     return *items;
 }
 bool Type::empty_class() const {
-    if (!is_struct() || sd->polymorphic || sd->is_union || !sd->vbases.empty() || sd->lib_base || sd->is_closure)
+    if (!is_struct() || sd->polymorphic || (sd->is_union && !sd->fields.empty()) || !sd->vbases.empty() || sd->lib_base
+        || (sd->is_closure && !sd->complete))
         return false;
     for (const auto& [i, w] : sd->unnamed_bits)
         if (w) return false;
     for (const Field& f : sd->fields)
         if (!f.zero_size) return false;
     return std::ranges::all_of(sd->bases, [](const BaseSpec& b) { return b.ty->empty_class(); });
+}
+u32 Type::step() const {
+    return size || kind == TypeKind::Array || (is_struct() && sd->complete) ? size : 1;
 }
 static thread_local bool walk_saw_incomplete_class = false;
 

@@ -888,7 +888,7 @@ static bool literal_list(const Expr* e) {
 }
 
 Expr* Parser::vector_from_list(Expr* v, Expr* list) {
-    Type* et = vector_element(v->ty);
+    Type* et = vector_element(v);
     bool reassign = vec_reassign_;
     vec_reassign_ = false;
     if (cxx() && !reassign && obj_const(v))
@@ -1453,7 +1453,7 @@ Expr* Parser::vector_method(Expr* v, StringView name, Vec<Expr*>& args, SrcLoc l
         return comma(pre, vector_method(un(ExprKind::Deref, v->ty, var_ref(p, loc)), name, args, loc));
     }
     if (!emplacing_) check_const_modifier(v, name, loc);
-    Type* et = vector_element(v->ty);
+    Type* et = vector_element(v);
     if (name == "emplace_back" && cxx()
         && (args.size() != 1 || (et->is_class() && !(args[0]->ty->is_class() && args[0]->ty->sd == et->sd)))
         && none_of(args, [](const Expr* a) { return a->kind == ExprKind::InitList; }))
@@ -2871,7 +2871,7 @@ Expr* Parser::c_atomic(StringView name, SrcLoc loc) {
         seq = comma(seq, assign(var_ref(v, loc), val(1)));
         Expr* x = cast(var_ref(v, loc), long_type);
         if (t->is_ptr() && !gcc && k <= 1)
-            x = bin(ExprKind::Mul, long_type, x, int_lit(t->base->size ? t->base->size : 1, long_type, loc));
+            x = bin(ExprKind::Mul, long_type, x, int_lit(t->base->step(), long_type, loc));
         if (k == 1) x = bin(ExprKind::Sub, long_type, int_lit(0, long_type, loc), x);
         static const AsmOp kinds[] = {AsmOp::AtomicXadd, AsmOp::AtomicXadd, AsmOp::AtomicAnd, AsmOp::AtomicOr,
             AsmOp::AtomicXor, AsmOp::AtomicNand};

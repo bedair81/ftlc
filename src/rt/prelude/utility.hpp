@@ -469,7 +469,7 @@ constexpr void swap(T& a, T& b) noexcept(is_nothrow_move_constructible_v<T> && i
 template <class T, unsigned long N> constexpr void swap(T (&a)[N], T (&b)[N]) noexcept(noexcept(swap(*a, *b))) { swap(a, b); }
 template <class T> void __ftl_adl_swap(T& a, T& b) { swap(a, b); }
 template <class A> void __ftl_swap_arr(A& a, A& b) noexcept(noexcept(swap(a[0], b[0]))) {
-  for (unsigned long i = 0; i < sizeof(A) / sizeof(a[0]); ++i) swap(a[i], b[i]);
+  for (unsigned long i = 0; i < extent_v<A>; ++i) swap(a[i], b[i]);
 }
 template <class T> conditional_t<!is_nothrow_move_constructible_v<T> && is_copy_constructible_v<T>, const T&, T&&>
 move_if_noexcept(T& x) noexcept {

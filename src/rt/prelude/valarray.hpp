@@ -40,7 +40,7 @@ template <class T> struct __ftl_va_buf {
   T* __p = nullptr;
   unsigned long __n = 0;
   static T* __raw(unsigned long n) {
-    if (n > ~0ul / sizeof(T)) throw bad_array_new_length();
+    if (n > ~0ul / __ftl_size_or_1<T>) throw bad_array_new_length();
     return n ? (T*)::operator new(n * sizeof(T)) : nullptr;
   }
   __ftl_va_buf() noexcept {}

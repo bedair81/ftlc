@@ -481,14 +481,14 @@ public:
   template <class U> polymorphic_allocator(const polymorphic_allocator<U>& o) noexcept : __r(o.resource()) {}
   polymorphic_allocator& operator=(const polymorphic_allocator&) = delete;
   T* allocate(unsigned long n) {
-    if (n > ~0UL / sizeof(T)) throw bad_array_new_length();
+    if (n > ~0UL / __ftl_size_or_1<T>) throw bad_array_new_length();
     return static_cast<T*>(__r->allocate(n * sizeof(T), alignof(T)));
   }
   void deallocate(T* p, unsigned long n) noexcept { __r->deallocate(p, n * sizeof(T), alignof(T)); }
   void* allocate_bytes(unsigned long n, unsigned long align = 16) { return __r->allocate(n, align); }
   void deallocate_bytes(void* p, unsigned long n, unsigned long align = 16) { __r->deallocate(p, n, align); }
   template <class U> U* allocate_object(unsigned long n = 1) {
-    if (n > ~0UL / sizeof(U)) throw bad_array_new_length();
+    if (n > ~0UL / __ftl_size_or_1<U>) throw bad_array_new_length();
     return static_cast<U*>(__r->allocate(n * sizeof(U), alignof(U)));
   }
   template <class U> void deallocate_object(U* p, unsigned long n = 1) { __r->deallocate(p, n * sizeof(U), alignof(U)); }
@@ -1113,6 +1113,7 @@ public:
   unsigned long size() const noexcept { return static_cast<unsigned long>(__e - __b); }
   unsigned long capacity() const noexcept { return static_cast<unsigned long>(__c - __b); }
   unsigned long max_size() const noexcept {
+    static_assert(sizeof(T) != 0, "std::vector needs elements with a size");
     unsigned long m = __AT::max_size(__a), d = 0x7fffffffffffffffUL / sizeof(T);
     return m < d ? m : d;
   }

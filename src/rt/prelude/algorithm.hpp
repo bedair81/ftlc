@@ -64,7 +64,7 @@ template <class T> void __ftl_flat_fill(T* f, long n, const T& v) {
     memset(f, b, (unsigned long)n);
     return;
   }
-  constexpr long block = sizeof(T) < 256 ? 256 / sizeof(T) : 1;
+  constexpr long block = sizeof(T) < 256 ? 256 / __ftl_size_or_1<T> : 1;
   long m = n < block ? n : block;
   for (long i = 0; i < m; i++) f[i] = v;
   for (long k = m; k < n; k *= 2) __builtin_memcpy(f + k, f, (unsigned long)(k < n - k ? k : n - k) * sizeof(T));
@@ -519,7 +519,7 @@ template <bool U, class It, class T, class C> It __ftl_bound_flat(It first, It l
   if (first == last) return first;
   unsigned long n = (unsigned long)(last - first), h;
   if constexpr (__ftl_direct_v<It>)
-    for (constexpr unsigned long lim = 262144 / sizeof(*first); n > lim; n -= h) {
+    for (constexpr unsigned long lim = 262144 / __ftl_size_or_1<__ftl_elem_t<It>>; n > lim; n -= h) {
       h = n >> 1;
       unsigned long g = (n - h) >> 1;
       __builtin_prefetch(__ftl_raw_it(first) + g);

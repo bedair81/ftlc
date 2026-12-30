@@ -123,6 +123,8 @@ struct Type : TypeFlags {
     }
     bool is_owning() const { return is_string() || is_vector(); }
     bool empty_class() const;
+    i64 elem_count() const { return kind == TypeKind::Array ? count * base->elem_count() : 1; }
+    u32 step() const;
     bool needs_zero_init() const;
     bool zero_parts() const;
     bool compare_unrolls_within(i64 budget) const;
@@ -403,9 +405,7 @@ Type* unqual_elems(Type* a);
 Type* array(Type* base, i64 count);
 inline Type* loop_compared_array(Type* t) {
     if (t->kind != TypeKind::Array || t->count <= 0 || !t->base->size || t->compare_unrolls_within(64)) return nullptr;
-    i64 n = 1;
-    for (; t->kind == TypeKind::Array; t = t->base) n *= t->count;
-    return t->size ? array(t, n) : nullptr;
+    return t->elem()->size ? array(t->elem(), t->elem_count()) : nullptr;
 }
 Type* func(Type* ret, ThinVec<Type*> params, bool variadic);
 Type* vector(Type* elem);

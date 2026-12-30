@@ -211,10 +211,14 @@ template <unsigned long Len, class... T> struct aligned_union {
   struct type { alignas(alignment_value) unsigned char __data[__size()]; };
 };
 template <unsigned long Len, class... T> using aligned_union_t = typename aligned_union<Len, T...>::type;
+// For limits that divide by the size of a class, which is 0 when it has only zero-length arrays.
+template <class T> inline constexpr unsigned long __ftl_size_or_1 = sizeof(T) ? sizeof(T) : 1;
 template <class T> struct remove_all_extents { using type = T; };
 template <class T> struct remove_all_extents<T[]> { using type = typename remove_all_extents<T>::type; };
 template <class T, unsigned long N> struct remove_all_extents<T[N]> { using type = typename remove_all_extents<T>::type; };
 template <class T> using remove_all_extents_t = typename remove_all_extents<T>::type;
+template <class T> inline constexpr unsigned long __ftl_flat_extent = 1;
+template <class T, unsigned long N> inline constexpr unsigned long __ftl_flat_extent<T[N]> = N * __ftl_flat_extent<T>;
 template <class T> struct rank : integral_constant<unsigned long, 0> {};
 template <class T> struct rank<T[]> : integral_constant<unsigned long, rank<T>::value + 1> {};
 template <class T, unsigned long N> struct rank<T[N]> : integral_constant<unsigned long, rank<T>::value + 1> {};
@@ -381,7 +385,7 @@ template <class T, class Tup> T make_from_tuple(Tup&& t) {
 }
 template <class... T> tuple<T&&...> forward_as_tuple(T&&... a) { return tuple<T&&...>{static_cast<T&&>(a)...}; }
 template <class T> constexpr void destroy_at(T* p) {
-  if constexpr (is_array_v<T>) for (unsigned long i = 0; i < sizeof(T) / sizeof((*p)[0]); ++i) std::destroy_at(*p + i);
+  if constexpr (is_array_v<T>) for (unsigned long i = 0; i < extent_v<T>; ++i) std::destroy_at(*p + i);
   else p->~T();
 }
 template <class T, class... A>
@@ -1603,7 +1607,7 @@ template <class T> struct allocator {
   constexpr allocator() noexcept {}
   template <class U> constexpr allocator(const allocator<U>&) noexcept {}
   T* allocate(unsigned long n) {
-    if (n > ~0ul / sizeof(T)) throw bad_array_new_length();
+    if (n > ~0ul / __ftl_size_or_1<T>) throw bad_array_new_length();
     if constexpr (alignof(T) > 16) return static_cast<T*>(::operator new(n * sizeof(T), align_val_t(alignof(T))));
     else return static_cast<T*>(::operator new(n * sizeof(T)));
   }
@@ -2100,7 +2104,7 @@ template <class A> struct allocator_traits {
   }
   static size_type max_size(const A& a) {
     if constexpr (requires { a.max_size(); }) return a.max_size();
-    else return ~size_type() / sizeof(value_type);
+    else return ~size_type() / __ftl_size_or_1<value_type>;
   }
   static A select_on_container_copy_construction(const A& a) {
     if constexpr (requires { a.select_on_container_copy_construction(); }) return a.select_on_container_copy_construction();

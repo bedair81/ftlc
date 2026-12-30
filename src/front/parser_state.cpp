@@ -10,11 +10,11 @@ void Parser::track_constructed(Expr*& seq, Expr* obj, Type* t, SrcLoc loc, bool 
     if (!has_exc_ || !cxx() || !fn_) return;
     if (t->kind == TypeKind::Array) {
         Type* et = t->elem();
-        if (!elem_needs_dtor(et) || !et->size || t->count <= 0) return;
+        if (!elem_needs_dtor(et) || t->count <= 0) return;
         Var* pv = new_temp(ptr(et), loc);
         Var* cnt = new_temp(long_type, loc);
         seq = comma(seq, assign(var_ref(pv, loc), cast(addr_of(obj), ptr(et))));
-        seq = comma(seq, assign(var_ref(cnt, loc), int_lit(t->size / et->size, long_type)));
+        seq = comma(seq, assign(var_ref(cnt, loc), int_lit(t->elem_count(), long_type)));
         LiveObj lo{pv, depth(), true};
         lo.count = cnt;
         live_.push_back(lo);

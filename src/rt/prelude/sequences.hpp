@@ -265,6 +265,7 @@ class deque : public __ftl_seq_ops<deque<T, A>> {
     a = __end_node; __end_node = o.__end_node; o.__end_node = a;
   }
   void __remap() {
+    static_assert(sizeof(T) != 0, "std::deque needs elements with a size");
     if (!m) {
       mcap = 8;
       if constexpr (__std) m = (T**)__ftl_alloc(mcap * (long)sizeof(T*));
@@ -646,6 +647,7 @@ class deque : public __ftl_seq_ops<deque<T, A>> {
                                                       - (__first_cur - __first_blk));
   }
   unsigned long max_size() const {
+    static_assert(sizeof(T) != 0, "std::deque needs elements with a size");
     unsigned long s = sizeof(T) == 1 ? 0x7fffffffffffffffUL : ~0UL / sizeof(T);
     if constexpr (!__std) return allocator_traits<A>::max_size(__a) < s ? allocator_traits<A>::max_size(__a) : s;
     return s;

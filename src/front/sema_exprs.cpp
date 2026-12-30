@@ -2330,7 +2330,7 @@ Expr* Parser::atomic_rmw(ExprKind op, Expr* l, Expr* r, bool old, SrcLoc loc) {
     seq = comma(seq, assign(var_ref(v, loc), cast(rvalue(r), v->ty)));
     Expr* x = cast(var_ref(v, loc), long_type);
     if (t->is_ptr())
-        x = bin(ExprKind::Mul, long_type, x, int_lit(t->base->size ? t->base->size : 1, long_type, loc));
+        x = bin(ExprKind::Mul, long_type, x, int_lit(t->base->step(), long_type, loc));
     Var* xv = new_temp(long_type, loc);
     if (k == 1) x = bin(ExprKind::Sub, long_type, int_lit(0, long_type, loc), x);
     seq = comma(seq, assign(var_ref(xv, loc), x));
@@ -2448,7 +2448,7 @@ Expr* Parser::ptr_offset(ExprKind op, Expr* p, Expr* idx) {
             op, pt, p,
             unchecked(bin(ExprKind::Mul, long_type, cast(idx, long_type), cast(size_expr(p->ty->base), long_type)))
         );
-    u32 sz = p->ty->base->size ? p->ty->base->size : 1;
+    u32 sz = p->ty->base->step();
     Expr* off = cast(idx, long_type);
     if (sz != 1) {
         off = fold(bin(ExprKind::Mul, long_type, off, int_lit(sz, long_type)));
@@ -2924,7 +2924,7 @@ Expr* Parser::incdec(Expr* l, bool inc, bool post, SrcLoc loc) {
         );
     }
     if (l->ty->is_ptr()) check_ptr_arith(l->ty, loc);
-    i64 d = l->ty->is_ptr() ? (l->ty->base->size ? l->ty->base->size : 1) : 1;
+    i64 d = l->ty->is_ptr() ? l->ty->base->step() : 1;
     Expr* e = at_operator(un(post ? ExprKind::PostInc : ExprKind::PreInc, l->ty, l), post ? ExprKind::PostInc : ExprKind::PreInc, loc);
     e->ival = inc ? d : -d;
     if (l->ty->is_float()) e->fval = inc ? 1.0 : -1.0;

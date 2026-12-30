@@ -1773,6 +1773,14 @@ bool Parser::laid_out_early(const StructDef* sd, const Type* t) {
     return e->is_struct() && e->sd != sd && (!e->sd->complete || provisional_.contains(e->sd));
 }
 
+// The least size of a class. The offset already counts its members. A base of an empty class adds no offset but still
+// needs the byte, so bases are checked here. Library classes such as std::array<T, 0> keep a byte.
+static u32 least_size(const StructDef* sd) {
+    bool may_be_zero = sd->user_class && !(sd->fields.empty() && sd->bases.empty())
+        && std::ranges::all_of(sd->bases, [](const BaseSpec& b) { return !b.ty->size; });
+    return may_be_zero ? 0 : 1;
+}
+
 void Parser::relayout_users(StructDef* done) {
     auto it = laid_out_with_.find(done);
     if (it == laid_out_with_.end()) return;
@@ -1872,7 +1880,7 @@ void Parser::relayout_users(StructDef* done) {
             i = j;
         }
         sd->dsize = off;
-        off = max({off, nua_end, 1u});
+        off = max({off, nua_end, least_size(sd)});
         align = max(align, u->align);
         u->size = round(off, align);
         u->align = align;
@@ -3716,7 +3724,7 @@ Type* Parser::class_body(Type* st, u32 name) {
                 for (const VBase& v : sd->vbases)
                     if (v.ty->sd == b.ty->sd) b.offset = v.offset;
     }
-    if (cxx() && off == 0 && !sd->is_union) off = 1;
+    if (cxx()) off = max(off, least_size(sd));
     align = max(align, align_as);
     st->size = layout_round(off, align);
     st->align = align;
@@ -7102,7 +7110,7 @@ Expr* Parser::destroy_any(Expr* obj) {
         );
     }
     if (!obj->ty->is_vector()) return nullptr;
-    Type* et = vector_element(obj->ty);
+    Type* et = vector_element(obj);
     if (!elem_needs_dtor(et)) {
         Override no_check(no_exc_check_, true);
         return guarded(
@@ -7229,13 +7237,14 @@ void Parser::method_body(Func* f, Vec<Var*>& params, Type* cls) {
     if (checked && (f->is_ctor || synthesized)) contract_checks(ContractKind::Pre, outer->list());
     auto track = [&](Expr* obj, Type* t, bool sub = false, Var* vb_cond = nullptr) {
         Type* et = t->elem();
-        if ((f->is_ctor && !track_members) || !elem_needs_dtor(et) || !et->size
+        if ((f->is_ctor && !track_members) || !elem_needs_dtor(et)
             || (t->kind == TypeKind::Array && (t->count <= 0 || (f->is_ctor && !et->is_struct()))))
             return;
         Var* pv = new_temp(ptr(et), loc);
         Var* cnt = t->kind == TypeKind::Array ? new_temp(long_type, loc) : nullptr;
         outer->list().push_back(expr_stmt(assign(var_ref(pv, loc), cast(addr_of(obj), ptr(et))), loc));
-        if (cnt) outer->list().push_back(expr_stmt(assign(var_ref(cnt, loc), int_lit(t->size / et->size, long_type)), loc));
+        if (cnt)
+            outer->list().push_back(expr_stmt(assign(var_ref(cnt, loc), int_lit(t->elem_count(), long_type)), loc));
         LiveObj lo{pv, fn_depth, true};
         lo.sub = sub, lo.vb_cond = vb_cond, lo.count = cnt;
         live_.push_back(lo);

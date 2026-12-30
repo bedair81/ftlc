@@ -2011,7 +2011,7 @@ Expr* Parser::finish_sizeof(Type* t, SrcLoc loc) {
         if (sfinae_fails()) return int_lit(0, ulong_type, loc);
         fatal(loc, "invalid application of 'sizeof' to incomplete type '{}'", Types::display(t));
     }
-    return int_lit(cxx() && !t->size && t->is_struct() ? 1 : t->size, ulong_type, loc);
+    return int_lit(t->size, ulong_type, loc);
 }
 
 Expr* Parser::finish_sizeof(Expr* e, const SizeofSyntax& syntax) {

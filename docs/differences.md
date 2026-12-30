@@ -84,7 +84,7 @@ does not support gives one error (the few noted below throw at run time instead)
 - Containers, strings, `std::make_shared` and `std::function` do not call a replaced `operator new`.
 - A program that defines its own `malloc` and `free` gets the library's allocations through them too.
 - `std::vector<bool>` stores one byte per element.
-- `sizeof` of library types differs (`std::string` is 24 bytes).
+- `sizeof` of library types differs (`std::string` is 24 bytes, and a `std::array` never has the size 0).
 - `std::string::iterator` and `std::vector<char>::iterator` are one type (as in libc++); `std::reverse_iterator` of
   a trivially copyable iterator is trivially copyable.
 - `std::formatter` for `std::vector<bool>::reference` needs `<format>`.

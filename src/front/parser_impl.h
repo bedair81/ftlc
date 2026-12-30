@@ -4867,12 +4867,15 @@ class Parser : TokenCursor, ParseState, SoftState {
     [[gnu::noinline]] void check_elem_copy(const Expr* src, bool construct);
     int copy_kind(Type* elem);
     u32 vec_off(HookId f) { return layout_off(HookId::vec_layout, f); }
-    Type* vector_element(Type* vt) {
-        complete_lazy(vt->base);
-        return vt->base;
+    Type* vector_element(const Expr* v) {
+        Type* t = v->ty->base;
+        complete_lazy(t);
+        if (t->is_class() && t->sd->complete && !t->size)
+            fatal(v->loc, "std::vector needs elements with a size: '{}' has the size 0", Types::display(t));
+        return t;
     }
     Expr* vec_data(Expr* v) {
-        Expr* d = member(v, vec_off(HookId::vec_data), ptr(Types::qual(vector_element(v->ty), v->ty->cv & Type::cv_const)));
+        Expr* d = member(v, vec_off(HookId::vec_data), ptr(Types::qual(vector_element(v), v->ty->cv & Type::cv_const)));
         d->ty = Types::unqual(d->ty);
         return d;
     }

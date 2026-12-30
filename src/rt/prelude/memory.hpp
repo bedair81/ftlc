@@ -651,8 +651,8 @@ template <class U> struct __ftl_sh_arr_del {
 };
 template <class T, class E = typename __ftl_make_sh<T>::elem> shared_ptr<T> __ftl_make_shared_arr(unsigned long n, const type_identity_t<E>* v) {
   using U = remove_all_extents_t<E>;
-  if (n > 0x7fffffffffffffffUL / sizeof(E)) throw bad_array_new_length();
-  unsigned long m = sizeof(E) / sizeof(U), cnt = n * m, i = 0;
+  if (n > 0x7fffffffffffffffUL / __ftl_size_or_1<E>) throw bad_array_new_length();
+  unsigned long m = __ftl_flat_extent<E>, cnt = n * m, i = 0;
   if constexpr (is_trivial_v<U>) {
     E* p = ::new E[n]();
     if (v) for (; i < cnt; i++) ((U*)p)[i] = ((const U*)v)[i % m];
@@ -769,7 +769,7 @@ template <class U, class A, bool Ov> struct __ftl_cb_allocn {
 };
 template <class T, bool Ov, class Al, class... V> shared_ptr<T> __ftl_alloc_shared_arr(const Al& al, long n, const V&... v) {
   using U = remove_extent_t<T>;
-  if ((unsigned long)n > 0x7fffffffffffffffUL / sizeof(U)) throw bad_array_new_length();
+  if ((unsigned long)n > 0x7fffffffffffffffUL / __ftl_size_or_1<U>) throw bad_array_new_length();
   using B = __ftl_cb_allocn<U, Al, Ov>;
   typename __ftl_rebind_of<Al, B>::type ra(al);
   long k = 1 + (n > 1 ? ((unsigned long)(n - 1) * sizeof(U) + sizeof(B) - 1) / sizeof(B) : 0);
