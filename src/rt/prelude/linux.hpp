@@ -61,6 +61,94 @@ long ptrace(enum __ptrace_request req, ...) {
   return peek && r >= 0 ? errno = 0, word : r;
 }
 
+//@section-cr linux/stat.h
+struct statx_timestamp { __s64 tv_sec; __u32 tv_nsec; __s32 __reserved; };
+struct statx {
+  __u32 stx_mask, stx_blksize;
+  __u64 stx_attributes;
+  __u32 stx_nlink, stx_uid, stx_gid;
+  __u16 stx_mode, __spare0[1];
+  __u64 stx_ino, stx_size, stx_blocks, stx_attributes_mask;
+  struct statx_timestamp stx_atime, stx_btime, stx_ctime, stx_mtime;
+  __u32 stx_rdev_major, stx_rdev_minor, stx_dev_major, stx_dev_minor;
+  __u64 stx_mnt_id;
+  __u32 stx_dio_mem_align, stx_dio_offset_align;
+  __u64 stx_subvol;
+  __u32 stx_atomic_write_unit_min, stx_atomic_write_unit_max, stx_atomic_write_segments_max, stx_dio_read_offset_align;
+  __u32 stx_atomic_write_unit_max_opt, __spare2[1];
+  __u64 __spare3[8];
+};
+
+//@section-cr sys/stat.h
+int statx(int dir, const char* path, int flags, unsigned mask, struct statx* st) {
+  return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(332, 291), dir, (long)path, flags, mask, (long)st));
+}
+
+//@section-cr fcntl.h
+struct file_handle { unsigned handle_bytes; int handle_type; unsigned char f_handle[0]; };
+int name_to_handle_at(int dir, const char* path, struct file_handle* h, int* mount_id, int flags) {
+  return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(303, 264), dir, (long)path, (long)h, (long)mount_id, flags));
+}
+int open_by_handle_at(int mount_fd, struct file_handle* h, int flags) {
+  return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(304, 265), mount_fd, (long)h, flags));
+}
+
+//@section-cr linux/mount.h
+enum fsconfig_command {
+  FSCONFIG_SET_FLAG, FSCONFIG_SET_STRING, FSCONFIG_SET_BINARY, FSCONFIG_SET_PATH, FSCONFIG_SET_PATH_EMPTY,
+  FSCONFIG_SET_FD, FSCONFIG_CMD_CREATE, FSCONFIG_CMD_RECONFIGURE, FSCONFIG_CMD_CREATE_EXCL
+};
+struct mount_attr { __u64 attr_set, attr_clr, propagation, userns_fd; };
+struct mnt_id_req {
+  __u32 size;
+  union { __u32 mnt_ns_fd, mnt_fd; };
+  __u64 mnt_id, param, mnt_ns_id;
+};
+struct statmount {
+  __u32 size, mnt_opts;
+  __u64 mask;
+  __u32 sb_dev_major, sb_dev_minor;
+  __u64 sb_magic;
+  __u32 sb_flags, fs_type;
+  __u64 mnt_id, mnt_parent_id;
+  __u32 mnt_id_old, mnt_parent_id_old;
+  __u64 mnt_attr, mnt_propagation, mnt_peer_group, mnt_master, propagate_from;
+  __u32 mnt_root, mnt_point;
+  __u64 mnt_ns_id;
+  __u32 fs_subtype, sb_source, opt_num, opt_array, opt_sec_num, opt_sec_array;
+  __u64 supported_mask;
+  __u32 mnt_uidmap_num, mnt_uidmap, mnt_gidmap_num, mnt_gidmap;
+  __u64 __spare2[43];
+  char str[];
+};
+
+//@section-cr sys/mount.h
+int fsopen(const char* type, unsigned flags) { return (int)__ftl_sysret(__builtin_syscall(430, (long)type, flags)); }
+int fsconfig(int fd, unsigned cmd, const char* key, const void* value, int aux) {
+  return (int)__ftl_sysret(__builtin_syscall(431, fd, cmd, (long)key, (long)value, aux));
+}
+int fsmount(int fd, unsigned flags, unsigned attrs) {
+  return (int)__ftl_sysret(__builtin_syscall(432, fd, flags, attrs));
+}
+int fspick(int dir, const char* path, unsigned flags) {
+  return (int)__ftl_sysret(__builtin_syscall(433, dir, (long)path, flags));
+}
+int move_mount(int from_dir, const char* from, int to_dir, const char* to, unsigned flags) {
+  return (int)__ftl_sysret(__builtin_syscall(429, from_dir, (long)from, to_dir, (long)to, flags));
+}
+int open_tree(int dir, const char* path, unsigned flags) {
+  return (int)__ftl_sysret(__builtin_syscall(428, dir, (long)path, flags));
+}
+int mount_setattr(int dir, const char* path, unsigned flags, struct mount_attr* a, unsigned long n) {
+  return (int)__ftl_sysret(__builtin_syscall(442, dir, (long)path, flags, (long)a, (long)n));
+}
+
+//@section-cr sys/swap.h
+int swapon(const char* path, int flags) {
+  return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(167, 224), (long)path, flags));
+}
+int swapoff(const char* path) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(168, 225), (long)path)); }
+
 //@section-cr linux/prctl.h
 struct prctl_mm_map {
   __u64 start_code, end_code, start_data, end_data, start_brk, brk, start_stack;

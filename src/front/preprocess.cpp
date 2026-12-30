@@ -509,7 +509,7 @@ static bool provided_linux_header(StringView n) {
         " linux/fiemap.h linux/aio_abi.h linux/mempolicy.h linux/taskstats.h linux/magic.h linux/netlink.h"
         " linux/rtnetlink.h linux/if_link.h linux/if_addr.h linux/neighbour.h linux/if.h linux/openat2.h"
         " linux/xattr.h linux/ioctl.h linux/types.h linux/version.h linux/landlock.h sys/xattr.h net/if.h"
-        " linux/prctl.h sys/fsuid.h ";
+        " linux/prctl.h sys/fsuid.h linux/stat.h linux/falloc.h linux/mount.h sys/swap.h ";
     return listed_word(names, n);
 #else
     (void)n;
@@ -1598,6 +1598,8 @@ static void header_gated_macros(I&& included, T&& text, F&& fn, N&& intm, bool u
              "LANDLOCK_ACCESS_NET_CONNECT_TCP (1ULL << 1)\nLANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET (1ULL << 0)\n"
              "LANDLOCK_SCOPE_SIGNAL (1ULL << 1)\n");
 #if defined(FTL_OS_LINUX)
+    // It is unsigned in the table, as in glibc's header.
+    if (uapi && included("linux/mount.h") && !included("sys/mount.h")) text("MS_NOUSER (1 << 31)\n");
     // Without the requests whose struct or names the library lacks, such as PTRACE_GETREGSET and PT_ARCH_PRCTL: a
     // program that finds no such name often declares them itself.
     if (included("sys/ptrace.h")) {

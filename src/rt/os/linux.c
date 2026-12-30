@@ -1341,6 +1341,10 @@ int execveat(int dir, const char* path, char* const* argv, char* const* envp, in
 }
 int acct(const char* path) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(163, 89), (long)path)); }
 int vhangup(void) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(153, 58))); }
+long getdents64(int fd, void* p, unsigned long n) {
+  return __ftl_sysret(__builtin_syscall(__FTL_NR_getdents64, fd, (long)p, n > 0x7fffffff ? 0x7fffffffL : (long)n));
+}
+int syncfs(int fd) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(306, 267), fd)); }
 int ttyname_r(int fd, char* buf, unsigned long n) {
   if (!isatty(fd)) return errno;
   char path[32] = "/proc/self/fd/";
