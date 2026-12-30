@@ -40,6 +40,7 @@ linux.hpp linux
 cmath.hpp
 intrinsics.hpp
 linux_uapi.hpp linux
+linux_v4l2.hpp linux
 posix.hpp
 alloc_containers.hpp
 alloc_nodes.hpp

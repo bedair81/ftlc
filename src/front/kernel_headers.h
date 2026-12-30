@@ -108,6 +108,45 @@ static constexpr struct { const char *header, *text, *fn; } kernel_header_macros
         "BLK_TN_TIMESTAMP (__BLK_TN_TIMESTAMP | BLK_TC_ACT(BLK_TC_NOTIFY))\n"
         "BLK_TN_MESSAGE (__BLK_TN_MESSAGE | BLK_TC_ACT(BLK_TC_NOTIFY))\n",
         "BLK_TC_ACT(act) ((u64)(act) << BLK_TC_SHIFT)\n"},
+    {"linux/videodev2.h",
+        "V4L2_TUNER_ADC V4L2_TUNER_SDR\nV4L2_COLORSPACE_ADOBERGB V4L2_COLORSPACE_OPRGB\n"
+        "V4L2_XFER_FUNC_ADOBERGB V4L2_XFER_FUNC_OPRGB\n"
+        "V4L2_MPEG_VBI_IVTV_MAGIC0 \"itv0\"\nV4L2_MPEG_VBI_IVTV_MAGIC1 \"ITV0\"\n",
+        "v4l2_fourcc(a, b, c, d) ((__u32)(a) | ((__u32)(b) << 8) | ((__u32)(c) << 16) | ((__u32)(d) << 24))\n"
+        "v4l2_fourcc_be(a, b, c, d) (v4l2_fourcc(a, b, c, d) | (1U << 31))\n"
+        "V4L2_FIELD_IS_INTERLACED(f) ((f) == V4L2_FIELD_INTERLACED || (f) == V4L2_FIELD_INTERLACED_TB || (f) == "
+        "V4L2_FIELD_INTERLACED_BT)\n"
+        "V4L2_FIELD_IS_SEQUENTIAL(f) ((f) == V4L2_FIELD_SEQ_TB || (f) == V4L2_FIELD_SEQ_BT)\n"
+        "V4L2_FIELD_HAS_BOTH(f) (V4L2_FIELD_IS_INTERLACED(f) || V4L2_FIELD_IS_SEQUENTIAL(f))\n"
+        "V4L2_FIELD_HAS_TOP(f) ((f) == V4L2_FIELD_TOP || V4L2_FIELD_HAS_BOTH(f))\n"
+        "V4L2_FIELD_HAS_BOTTOM(f) ((f) == V4L2_FIELD_BOTTOM || V4L2_FIELD_HAS_BOTH(f))\n"
+        "V4L2_FIELD_HAS_T_OR_B(f) ((f) == V4L2_FIELD_BOTTOM || (f) == V4L2_FIELD_TOP || (f) == "
+        "V4L2_FIELD_ALTERNATE)\n"
+        "V4L2_TYPE_IS_MULTIPLANAR(type) ((type) == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE || (type) == "
+        "V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE)\n"
+        "V4L2_TYPE_IS_OUTPUT(type) ((type) == V4L2_BUF_TYPE_VIDEO_OUTPUT || (type) == "
+        "V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE || (type) == V4L2_BUF_TYPE_VIDEO_OUTPUT_OVERLAY || (type) == "
+        "V4L2_BUF_TYPE_VBI_OUTPUT || (type) == V4L2_BUF_TYPE_SLICED_VBI_OUTPUT || (type) == "
+        "V4L2_BUF_TYPE_SDR_OUTPUT || (type) == V4L2_BUF_TYPE_META_OUTPUT)\n"
+        "V4L2_TYPE_IS_VALID(type) ((type) >= V4L2_BUF_TYPE_VIDEO_CAPTURE && (type) <= "
+        "V4L2_BUF_TYPE_META_OUTPUT)\n"
+        "V4L2_TYPE_IS_CAPTURE(type) (V4L2_TYPE_IS_VALID(type) && !V4L2_TYPE_IS_OUTPUT(type))\n"
+        "V4L2_MAP_COLORSPACE_DEFAULT(sd, hd) ((sd) ? V4L2_COLORSPACE_SMPTE170M : (hd) ? V4L2_COLORSPACE_REC709 "
+        ": V4L2_COLORSPACE_SRGB)\n"
+        "V4L2_MAP_XFER_FUNC_DEFAULT(c) ((c) == V4L2_COLORSPACE_OPRGB ? V4L2_XFER_FUNC_OPRGB : (c) == "
+        "V4L2_COLORSPACE_SMPTE240M ? V4L2_XFER_FUNC_SMPTE240M : (c) == V4L2_COLORSPACE_DCI_P3 ? "
+        "V4L2_XFER_FUNC_DCI_P3 : (c) == V4L2_COLORSPACE_RAW ? V4L2_XFER_FUNC_NONE : (c) == V4L2_COLORSPACE_SRGB "
+        "|| (c) == V4L2_COLORSPACE_JPEG ? V4L2_XFER_FUNC_SRGB : V4L2_XFER_FUNC_709)\n"
+        "V4L2_MAP_YCBCR_ENC_DEFAULT(c) ((c) == V4L2_COLORSPACE_REC709 || (c) == V4L2_COLORSPACE_DCI_P3 ? "
+        "V4L2_YCBCR_ENC_709 : (c) == V4L2_COLORSPACE_BT2020 ? V4L2_YCBCR_ENC_BT2020 : (c) == "
+        "V4L2_COLORSPACE_SMPTE240M ? V4L2_YCBCR_ENC_SMPTE240M : V4L2_YCBCR_ENC_601)\n"
+        "V4L2_MAP_QUANTIZATION_DEFAULT(rgb, c, enc) ((rgb) || (c) == V4L2_COLORSPACE_JPEG ? "
+        "V4L2_QUANTIZATION_FULL_RANGE : V4L2_QUANTIZATION_LIM_RANGE)\n"
+        "V4L2_DV_BT_BLANKING_WIDTH(bt) ((bt)->hfrontporch + (bt)->hsync + (bt)->hbackporch)\n"
+        "V4L2_DV_BT_FRAME_WIDTH(bt) ((bt)->width + V4L2_DV_BT_BLANKING_WIDTH(bt))\n"
+        "V4L2_DV_BT_BLANKING_HEIGHT(bt) ((bt)->vfrontporch + (bt)->vsync + (bt)->vbackporch + ((bt)->interlaced "
+        "? (bt)->il_vfrontporch + (bt)->il_vsync + (bt)->il_vbackporch : 0))\n"
+        "V4L2_DV_BT_FRAME_HEIGHT(bt) ((bt)->height + V4L2_DV_BT_BLANKING_HEIGHT(bt))\n"},
 };
 #endif
 

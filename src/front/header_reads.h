@@ -60,6 +60,7 @@ static constexpr struct { StringView header, includes; } header_reads[] = {
     {"linux/taskstats.h", "linux/time_types.h"},
     {"linux/time.h", "linux/time_types.h"},
     {"linux/usbdevice_fs.h", "linux/magic.h"},
+    {"linux/videodev2.h", "linux/ioctl.h linux/v4l2-common.h sys/time.h"},
     {"linux/wireless.h", "linux/if.h"},
     {"malloc.h", "stdio.h"},
     {"mqueue.h", "fcntl.h"},
