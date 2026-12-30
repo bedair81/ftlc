@@ -3091,8 +3091,8 @@ Type* Parser::class_body(Type* st, u32 name) {
                     declaration_attrs(f, member_from);
                     if (is_inline || ds.is_inline) f->declared_inline = f->inline_friend = true;
                     add_friend(sd, fname);
-                    if (prog_.funcs.size() > known) f->hidden_in = st;
-                    else if (f && f->hidden_in && f->hidden_in != st) f->hidden_in = nullptr;
+                    if (prog_.funcs.size() > known) f->hidden_in = st, forget_lookup(fname);
+                    else if (f && f->hidden_in && f->hidden_in != st) also_hidden_in_[f].push_back(sd);
                     if (nx_at && prog_.funcs.size() > known) defer_nx(f, st, nx_at, params);
                     cur_ns_ = sv_ns;
                     force_global_ = sv;

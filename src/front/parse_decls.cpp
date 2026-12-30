@@ -6262,7 +6262,8 @@ void Parser::top_level() {
             if (here) {
                 cur_ns_ = here;
             } else {
-                if (e && !e->rt && !e->member && e->depth == 0 && e->ns == cur_ns_ && e->kind != EntryKind::Namespace
+                if (const Entry* own = lookup_in(cur_ns_, n, false);
+                    own && !own->rt && !own->member && own->ns == cur_ns_ && own->kind != EntryKind::Namespace
                     && !in_runtime())
                     error(toks_[pos_ - 1].loc(), "redefinition of '{}' as a different kind of entity: a namespace",
                           interner().name(n));
@@ -6595,7 +6596,7 @@ void Parser::top_level() {
             deduced_return(ds, ty);
             bool deduced_spec = false;
             if (spec_pending_ && !spec_td_ && spec_args_.empty() && cxx()) {
-                const Entry* te = nss_.size() > 1 ? lookup_in(cur_ns_, name, false) : lookup(name);
+                const Entry* te = nss_.size() > 1 ? lookup_in(cur_ns_, name, false) : lookup_redeclared(name);
                 if (te && te->kind == EntryKind::Template && !static_cast<TemplateDef*>(te->p)->is_class) {
                     for (TemplateDef* td = static_cast<TemplateDef*>(te->p); td; td = td->next)
                         if (!td->is_class) spec_tds_.push_back(td);

@@ -1703,6 +1703,9 @@ void Parser::end_translation_unit() {
     forget_all_lookups();
     unit_usings_end();
     unit_funcs_end();
+    // Before the loop below, which reads whether a friend is visible.
+    undo_unit_edits(unit_undo_);
+    if (group_end) undo_unit_edits(group_undo_);
     for (auto& [sym, p] : tu_local_) {
         auto& st = table_[sym];
         for (usize i = st.size(); i-- > 0;)
@@ -1729,9 +1732,7 @@ void Parser::end_translation_unit() {
                 break;
             }
     }
-    undo_unit_edits(unit_undo_);
-    if (group_end) undo_unit_edits(group_undo_);
-    else unit_header_statics();
+    if (!group_end) unit_header_statics();
     for (const HdrExtern& h : tu_hdr_externs_)
         if (!any_of(table_[h.sym], [&](const Entry& e) {
                 return e.depth == 0 && e.kind == EntryKind::Var && e.ns == h.ns;
@@ -1901,6 +1902,7 @@ void Parser::undo_unit_edits(Vec<UnitUndo>& log) {
         case UnitEdit::NsLibFunc: ns_lib_funcs_.erase(u.bits); break;
         case UnitEdit::NsUsedAt: ns_used_lib_at_.erase(u.bits); break;
         case UnitEdit::NsUsed: ns_used_lib_.erase(u.key); break;
+        case UnitEdit::Shown: static_cast<Func*>(u.p)->hidden_in = reinterpret_cast<Type*>(u.bits); break;
         }
     }
     log.clear();

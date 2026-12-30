@@ -937,16 +937,10 @@ void Parser::define_forward_template(TemplateDef* old, ThinVec<TParamDef> params
     old->params = std::move(params);
     old->class_fwd = false;
     ThinVec<Type*> pending = std::move(old->pending);
-    bool waits = false;
-    for (usize q = pos; old->runtime && !pending.empty() && q < toks_.size() && toks_[q].kind != Tok::LBrace; ++q)
-        if (const Entry* e = toks_[q].kind == Tok::Ident && toks_[q].sym != old->name ? lookup(toks_[q].sym) : nullptr)
-            waits |= e->kind == EntryKind::Template && static_cast<TemplateDef*>(e->p)->class_fwd;
-    bool quiet = old->runtime && !waits;
-    waits |= quiet;
     for (Type* st : pending) {
         for (usize i = 0; i < st->sd->bindings.size() && i < old->params.size(); ++i)
             st->sd->bindings[i].first = old->params[i].sym;
-        if (!waits) {
+        if (!old->runtime) {
             class_instance_body(old, st);
             continue;
         }
@@ -954,8 +948,7 @@ void Parser::define_forward_template(TemplateDef* old, ThinVec<TParamDef> params
         for (const auto& [sym, a] : st->sd->bindings) args.push_back(a);
         String key = targ_key(args);
         st->sd->lazy = true;
-        auto [at, made] = lazy_insts_.emplace(st, LazyInst{st, old, std::move(args), std::move(key), nullptr, true, quiet});
-        quiet_lazy_ += made && quiet;
+        lazy_insts_.emplace(st, LazyInst{st, old, std::move(args), std::move(key), nullptr, true});
     }
 }
 
@@ -2133,12 +2126,6 @@ void Parser::define_var_template_spec(TemplateDef* primary, const TemplateDef* s
     var_template_ref(primary, toks_[pos_ - 1].loc());
 }
 
-void Parser::note_tmpl_friends() {
-    if (tmpl_friends_ || !is(Tok::LBrace) || in_runtime()) return;
-    for (usize k = pos_ + 1, e = closer(pos_); k < e && !tmpl_friends_; ++k)
-        tmpl_friends_ = toks_[k].kind == Tok::Ident && toks_[k].sym == S_friend;
-}
-
 bool Parser::member_var_partial(TemplateDef* td) {
     if (is(Tok::KwClass) || is(Tok::KwStruct) || is_ident(S_union) || is(Tok::KwUsing)) return false;
     for (usize k = pos_; toks_[k].kind != Tok::Eof && toks_[k].kind != Tok::Semi && toks_[k].kind != Tok::Assign
@@ -2175,7 +2162,6 @@ void Parser::template_decl(TemplateDef* pre) {
     };
     auto skip_class_def = [&](const TemplateDef* of) {
         skip_to_class_body(of);
-        note_tmpl_friends();
         skip_braces();
         expect(Tok::Semi);
     };
@@ -2509,7 +2495,6 @@ void Parser::template_decl(TemplateDef* pre) {
         if (class_qual_ns_ >= 0) td->pos = pos_;
         pos_ += 2;
         skip_to_class_body(td);
-        note_tmpl_friends();
         if (is(Tok::LBrace)) skip_braces();
         expect(Tok::Semi);
         if (class_qual_ns_ >= 0) td->ns = u32(class_qual_ns_);
@@ -3018,7 +3003,7 @@ void Parser::template_decl(TemplateDef* pre) {
                 }
         }
     }
-    const Entry* e = lookup(name);
+    const Entry* e = lookup_redeclared(name);
     if (demand_reading_ && in_runtime() && e && !e->rt && name < table_.size())
         for (usize i = table_[name].size(); i-- > 0;)
             if (table_[name][i].rt && table_[name][i].depth == 0) {
@@ -3429,7 +3414,7 @@ bool Parser::expand_pattern_arg(Vec<TArg>& v, bool value, const TParamDef* tp, b
             }
             if (!in_pattern_ && !reads_dependent(e)) {
                 Expr* fe = e->kind == ExprKind::AddrOf ? e->a : e;
-                Func* f = fe->kind == ExprKind::FuncRef && !fe->fn->next_overload ? fe->fn : nullptr;
+                Func* f = fe->kind == ExprKind::FuncRef && !next_visible(fe->fn) ? fe->fn : nullptr;
                 if (fe->kind == ExprKind::Int && fe->ival > 0 && fe->ty->is_ptr() && !fe->ty->mem_of
                     && fe->ty->base->kind == TypeKind::Func)
                     f = func_of_id(fe->ival);
@@ -3766,7 +3751,8 @@ Vec<TArg> Parser::parse_template_arg_list(TemplateDef* td_in, const Vec<Template
                     && fe->ty->base->kind == TypeKind::Func && !reads_dependent(fe) && const_eval(fe, &id) && id > 0)
                     fn_of_id(id);
                 if (afn && fe->kind == ExprKind::FuncRef && td && tp && !tp->is_pack && !in_pattern_
-                    && (afn->next_overload || template_refs_.contains(afn) || mixed_refs_.contains(fe) || overload_refs_.contains(fe))) {
+                    && (next_visible(afn) || template_refs_.contains(afn) || mixed_refs_.contains(fe)
+                        || overload_refs_.contains(fe))) {
                     Type* pt = nullptr;
                     usize ti = usize(tp - td->params.data());
                     softly([&] { return (pt = nttp_param_type(td, v, ti, true)) != nullptr; });
@@ -5074,7 +5060,7 @@ bool Parser::tt_arg_fits(const TParamDef& p, TemplateDef* a) {
 
 Expr* Parser::nttp_default_overload(Expr* e, TemplateDef* td, const Vec<TArg>& given, usize i) {
     Expr* fe = e->kind == ExprKind::AddrOf ? e->a : e;
-    bool set = fe->kind == ExprKind::FuncRef && (fe->fn->next_overload || overload_refs_.contains(fe));
+    bool set = fe->kind == ExprKind::FuncRef && (next_visible(fe->fn) || overload_refs_.contains(fe));
     if (!set && (mfp_overloads_.empty() || !mfp_overloads_.contains(e))) return e;
     Type* pt = nttp_param_type(td, given, i);
     if (!pt || !pt->is_ptr() || pt->base->kind != TypeKind::Func) return e;
@@ -5084,7 +5070,7 @@ Expr* Parser::nttp_default_overload(Expr* e, TemplateDef* td, const Vec<TArg>& g
 }
 
 Func* Parser::nttp_default_func(Expr* e) {
-    if (e->kind == ExprKind::FuncRef) return e->fn->next_overload ? nullptr : e->fn;
+    if (e->kind == ExprKind::FuncRef) return next_visible(e->fn) ? nullptr : e->fn;
     if (e->kind == ExprKind::Int && e->ival > 0 && e->ty->is_ptr() && !e->ty->mem_of && e->ty->base->kind == TypeKind::Func)
         for (auto& [f, id] : func_ids_)
             if (id == e->ival) return f;
@@ -6211,7 +6197,6 @@ void Parser::unbuild_instance(TemplateDef* td, const Vec<TArg>& args, const Stri
     sd->lazy = true;
     sd->tmpl = td;
     pair_params(td->params, args, sd->bindings);
-    if (auto it = lazy_insts_.find(st); it != lazy_insts_.end()) quiet_lazy_ -= it->second.quiet;
     lazy_insts_.insert_or_assign(st, LazyInst{st, td, args, key, nullptr, false});
     if (st->quals) Types::sync_quals(st);
 }
@@ -6252,7 +6237,6 @@ void Parser::complete_lazy_slow(const Type* t) {
     if (it == lazy_insts_.end()) return;
     LazyInst l = std::move(it->second);
     lazy_insts_.erase(it);
-    quiet_lazy_ -= l.quiet;
     l.st->sd->lazy = false;
     bool sv_lazy_types = exchange(decl_types_lazy_, false);
     l.st->sd->bindings.clear();
@@ -7493,7 +7477,7 @@ Type* Parser::overload_set_arg(Deduction& d, Type* pp, Expr* e) {
     if (auto o = overload_refs_.find(e); o != overload_refs_.end()) {
         set = o->second;
     } else {
-        for (Func* g = e->fn; g; g = g->next_overload) set.push_back(g);
+        for (Func* g = e->fn; g; g = next_visible(g)) set.push_back(g);
         if (any_of(set, [](Func* g) { return !g->runtime; }))
             erase_if(set, [](Func* g) { return g->runtime; });
         if (set.size() == 1) return visible_func_type(set[0]);
@@ -7524,7 +7508,7 @@ int Parser::deduce_call_arg(Deduction& d, TemplateDef* td, Type* pp, Expr* e, De
                }))
             return -1;
         fn_lv = true;
-        at = e->fn->next_overload || overload_refs_.contains(e) ? overload_set_arg(d, pp, e) : visible_func_type(e->fn);
+        at = next_visible(e->fn) || overload_refs_.contains(e) ? overload_set_arg(d, pp, e) : visible_func_type(e->fn);
         if (!at) return -1;
     } else if (at->kind == TypeKind::Func) {
         fn_lv = true;
@@ -8181,8 +8165,8 @@ Expr* Parser::requires_expr(SrcLoc loc) {
 bool Parser::overload_set_value(const Expr* e) const {
     auto library_c = [](const Func* f) { return f->runtime && f->c_runtime; };
     auto with_others = [&](const Func* f) {
-        if (library_c(f)) return f->next_overload != nullptr;
-        for (const Func* o = f->next_overload; o; o = o->next_overload)
+        if (library_c(f)) return next_visible(f) != nullptr;
+        for (const Func* o = next_visible(f); o; o = next_visible(o))
             if (!library_c(o)) return true;
         return false;
     };
@@ -8195,7 +8179,7 @@ bool Parser::overload_set_value(const Expr* e) const {
 bool Parser::program_overload_set(const Expr* e) const {
     if (!overload_set_value(e)) return false;
     if (e->kind != ExprKind::FuncRef) return true;
-    for (const Func* f = e->fn; f; f = f->next_overload)
+    for (const Func* f = e->fn; f; f = next_visible(f))
         if (!f->runtime) return true;
     return false;
 }
@@ -12337,8 +12321,9 @@ bool Parser::declared_late(u32 sym, const Entry* e, bool probe) {
     u32 at = seq_at(pos_);
     if (at == UINT32_MAX || e->seq <= at) return false;
     for (const Entry& o : table_[sym])
-        if (o.depth == 0 && (o.seq <= at || o.rt)) return false;
-    return !pending(sym) && !runtime_.contains(interner().name(sym));
+        if (o.depth == 0 && (o.seq <= at || o.rt) && !adl_only(o)) return false;
+    auto lib = runtime_.find(interner().name(sym));
+    return !pending(sym) && (lib == runtime_.end() || adl_only(lib->second));
 }
 
 void Parser::check_declared_slow(u32 sym, const Entry* e, SrcLoc loc) {

@@ -628,7 +628,7 @@ const Entry* Parser::lookup_in_ns(u32 ns, u32 sym, bool via_using, NsSeen* seen)
     const auto& st = table_[sym];
     const Entry *unnamed = nullptr, *unread = nullptr;
     for (usize i = st.size(); i-- > 0;) {
-        if (st[i].depth != 0 || type_lookup_hides(st[i])) continue;
+        if (st[i].depth != 0 || type_lookup_hides(st[i]) || (via_using && adl_only(st[i]))) continue;
         if (view_filter_ && st[i].kind == EntryKind::Type && !st[i].rt && view_hides(st[i].p)) [[unlikely]]
             continue;
         if (st[i].member
@@ -725,7 +725,7 @@ const Entry* Parser::lookup_ns(const Vec<Entry>& st, u32 sym, bool* local, const
             continue;
         if (view_filter_ && !x.rt && anon_ns_hides(x.ns)) [[unlikely]]
             continue;
-        if (skip && (&x == skip || fn_name_hidden(sym, x))) continue;
+        if ((skip && (&x == skip || fn_name_hidden(sym, x))) || adl_only(x)) continue;
         int r = x.rt && !ns_effective(x.ns) ? lib_rank(sym) : ns_rank(x.ns);
         if (!x.rt && in_runtime() && r >= 0) r += 1 << 20;
         bool over_member = best && best->member && !x.member && !x.rt;
@@ -987,6 +987,13 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
         return;
     }
     bool shadows_runtime = !stack.empty() && stack.back().rt && (!in_runtime() || in_c_lib());
+    if (kind == EntryKind::Type && depth() == 0 && !stack.empty() && stack.back().ns == cur_ns_
+        && adl_only(stack.back())) {
+        Entry hidden = take_back(stack);
+        declare_checked(sym, kind, p, value, loc);
+        table_[sym].push_back(hidden);
+        return;
+    }
     bool member_shadow = class_body_depth_ > 0 && body_class_ && depth() == 0
         && (class_scoped(sym, kind, p)
             || ((kind == EntryKind::Type || kind == EntryKind::Template) && !stack.empty() && stack.back().depth == 0
@@ -1171,7 +1178,7 @@ const Entry* Parser::lookup_here(u32 sym) const {
     const Entry* best = nullptr;
     int best_rank = 1 << 30;
     for (const Entry& x : table_[sym]) {
-        if (x.depth != 0 || x.member || type_lookup_hides(x) || (x.seq > at && !x.rt)) continue;
+        if (x.depth != 0 || x.member || type_lookup_hides(x) || adl_only(x) || (x.seq > at && !x.rt)) continue;
         if (!x.rt && ns_effective(x.ns) == ns_effective(e->ns)) return nullptr;
         int r = x.rt && !ns_effective(x.ns) ? lib_rank(sym) : ns_rank(x.ns);
         if (r >= 0 && r <= best_rank) best = &x, best_rank = r;
@@ -1402,7 +1409,7 @@ const Entry* Parser::lookup_ns_memo(const Vec<Entry>& st, u32 sym) const {
 
 const Entry* Parser::lookup_global_entry(const Vec<Entry>& st) const {
     for (usize i = st.size(); i-- > 0;) {
-        if ((st[i].depth != 0 && st[i].depth < floor_) || type_lookup_hides(st[i])) continue;
+        if ((st[i].depth != 0 && st[i].depth < floor_) || type_lookup_hides(st[i]) || adl_only(st[i])) continue;
         if (st[i].depth == 0 && !st[i].rt && in_runtime()) {
             for (usize j = i; j-- > 0;)
                 if (st[j].depth == 0 && st[j].rt) return &st[j];

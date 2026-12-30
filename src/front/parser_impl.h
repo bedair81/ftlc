@@ -387,6 +387,19 @@ struct Entry {
     Entry(EntryKind k, u32 d, void* ptr, i64 v, bool in_rt = false, u32 n = 0, bool mem = false, bool std = false)
         : kind(k), rt(in_rt), member(mem), in_std(std), depth(d), p(ptr), value(v), ns(n) {}
 };
+inline bool adl_only(const Func* f) { return f->hidden_in && f->hidden_in->is_class(); }
+// The first function from `f` on that a name found without argument-dependent lookup can mean.
+inline Func* first_visible(Func* f) {
+    while (f && adl_only(f)) f = f->next_overload;
+    return f;
+}
+inline Func* next_visible(const Func* f) { return first_visible(f->next_overload); }
+inline bool adl_only(const Entry& e) {
+    if (e.kind != EntryKind::Func) return false;
+    for (const Func* f = static_cast<const Func*>(e.p); f; f = f->next_overload)
+        if (!adl_only(f)) return false;
+    return true;
+}
 inline bool names_type(const Entry* e) {
     return e
         && (e->kind == EntryKind::Type || (e->kind == EntryKind::Template && static_cast<TemplateDef*>(e->p)->is_class));
@@ -1639,7 +1652,6 @@ class Parser : TokenCursor, ParseState, SoftState {
     void define_var_template_spec(TemplateDef* primary, const TemplateDef* spec);
     [[gnu::noinline]] TemplateDef* member_var_template_of_instance(usize k);
     bool member_var_partial(TemplateDef* td);
-    void note_tmpl_friends();
     bool var_template_decl(TemplateDef* td);
     bool member_var_template_def(TemplateDef* td);
     TemplateDef* extern_var_template(const TemplateDef* td) const;
@@ -1873,11 +1885,8 @@ class Parser : TokenCursor, ParseState, SoftState {
         String key;
         StructDef* owner;
         bool on_demand = false;
-        bool quiet = false;
     };
     UnorderedMap<const Type*, LazyInst> lazy_insts_;
-    u32 quiet_lazy_ = 0;
-    bool lazy_unquiet() const { return lazy_insts_.size() > quiet_lazy_; }
     UnorderedMap<StructDef*, Vec<const Type*>> lazy_owned_;
     struct DeferredStaticInit {
         Var* g;
@@ -3167,7 +3176,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     [[gnu::noinline]] void tu_local(u32 sym, void* p, SrcLoc loc) {
         (in_group_header(loc) ? group_local_ : tu_local_).push_back({sym, p});
     }
-    enum class UnitEdit : u8 { Entry, Var, Chain, Deleted, Guide, NsLibFunc, NsUsedAt, NsUsed };
+    enum class UnitEdit : u8 { Entry, Var, Chain, Deleted, Guide, NsLibFunc, NsUsedAt, NsUsed, Shown };
     struct UnitUndo {
         UnitEdit kind;
         u32 key;
@@ -3182,7 +3191,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     void unit_shared(const void* p, SrcLoc at) {
         if (!unit_undo_.empty() && !in_tu_main(at))
             erase_if(unit_undo_, [&](const UnitUndo& u) {
-                return (u.kind == UnitEdit::Entry || u.kind == UnitEdit::Var) && u.p == p;
+                return (u.kind == UnitEdit::Entry || u.kind == UnitEdit::Var || u.kind == UnitEdit::Shown) && u.p == p;
             });
     }
     [[gnu::noinline]] void tu_tag(u32 key, Type* t, SrcLoc loc) {
@@ -4067,6 +4076,7 @@ class Parser : TokenCursor, ParseState, SoftState {
             return true;
         }
     };
+    // Without `via_using`: what the namespace itself declares, friends that ordinary lookup skips included.
     const Entry* lookup_in(u32 ns, u32 sym, bool via_using = true, NsSeen* seen = nullptr) const;
     const Entry* lookup_in_ns(u32 ns, u32 sym, bool via_using, NsSeen* seen) const;
     struct MethodPrefix {
@@ -4119,6 +4129,10 @@ class Parser : TokenCursor, ParseState, SoftState {
     UnorderedMap<const Func*, OverloadIndex> overload_index_;
     void index_overloads(Func* head, Func* last);
     UnorderedSet<u64> ns_used_lib_at_;
+    // Lookup skips a hidden friend, but a call may still find it through its arguments.
+    bool names_hidden_friend(u32 sym) const {
+        return sym < table_.size() && any_of(table_[sym], [](const Entry& e) { return adl_only(e); });
+    }
     bool lib_using(u32 sym) const {
         return any_of(lib_usings_, [&](const auto& u) { return u.second == sym; });
     }
@@ -4169,8 +4183,10 @@ class Parser : TokenCursor, ParseState, SoftState {
                                 const char* what, bool obj_first, bool copy_init);
     void deleted_operator_check(u32 sym, const Vec<Expr*>& operands, SrcLoc loc);
     UnorderedSet<const TemplateDef*> friend_tmpls_;
-    bool tmpl_friends_ = false;
     bool hidden_friend(Func* m) const;
+    UnorderedMap<const Func*, Vec<const StructDef*>> also_hidden_in_;
+    bool hidden_friend_of(const Func* f, const StructDef* sd) const;
+    bool associated_friend(const Func* f, const Vec<Type*>& classes) const;
     [[noreturn]] void inst_depth_exceeded(const char* what, StringView name);
     static constexpr u32 max_nest_depth = 4096;
     [[noreturn]] void nesting_exceeded();
@@ -4219,6 +4235,10 @@ class Parser : TokenCursor, ParseState, SoftState {
     }
     [[gnu::noinline]] const Entry* class_before_colons_slow(u32 sym, const Entry* e) const;
     const Entry* lookup(u32 sym) const;
+    const Entry* lookup_redeclared(u32 sym) const {
+        const Entry* own = cxx() ? lookup_in(cur_ns_, sym, false) : nullptr;
+        return own && adl_only(*own) ? own : lookup(sym);
+    }
     [[gnu::noinline]] const Entry* lookup_program_name(u32 sym, const Entry* e) const;
     [[gnu::noinline]] const Entry* base_hides_class(u32 sym, const Entry* e) const;
     const Entry* base_class_name(u32 sym) const;

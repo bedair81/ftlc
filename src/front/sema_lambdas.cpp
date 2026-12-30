@@ -1484,8 +1484,10 @@ void Parser::std_bind_rename(int qns) {
     u32 lib = interner().intern("__ftl_std_bind");
     if (!lookup(lib)) return;
     const Entry* e = lookup_q(qns, peek().sym);
-    bool hidden = e && e->kind == EntryKind::Func && static_cast<Func*>(e->p)->hidden_in;
-    if (e && !e->rt && !hidden && qns != qual_std) return;
+    bool own = e && !e->rt && e->kind != EntryKind::Func;
+    for (const Func* f = e && e->kind == EntryKind::Func ? static_cast<Func*>(e->p) : nullptr; f; f = f->next_overload)
+        own |= !f->runtime && !adl_only(f);
+    if (own && qns != qual_std) return;
     for (Type* c = qns != qual_std ? cur_class_ : nullptr; c && c->is_struct(); c = c->sd->outer)
         if (class_member_named(c, peek().sym)) return;
     if (qns != qual_std && peek(1).kind == Tok::LParen && peek(2).kind != Tok::LBrack && !bind_placeholder_ahead()
@@ -1574,7 +1576,7 @@ bool Parser::adl_finds_own(u32 name) {
     Vec<Func*> cands;
     adl_cands(name, args, nullptr, nullptr, cands);
     return any_of(cands, [&](const Func* f) {
-        return (!f->runtime || (f->hidden_in && contains(as.classes, f->hidden_in->sd, &Type::sd)))
+        return (!f->runtime || associated_friend(f, as.classes))
             && f->ty->params.size() > f->hidden && converts(a, f->ty->params[f->hidden]);
     });
 }

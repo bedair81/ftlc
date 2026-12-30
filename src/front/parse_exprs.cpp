@@ -1118,7 +1118,7 @@ bool Parser::declares_operator(Type* t, StringView op) {
     for (const Entry& x : table_[sym])
         if (x.kind == EntryKind::Func) {
             for (Func* f = static_cast<Func*>(x.p); f; f = f->next_overload)
-                if (f->hidden_in && f->hidden_in->is_struct() && f->hidden_in->sd == t->sd) return true;
+                if (hidden_friend_of(f, t->sd)) return true;
         } else if (x.kind == EntryKind::Template && t->sd->tmpl) {
             for (TemplateDef* td = static_cast<TemplateDef*>(x.p); td; td = td->next)
                 if (td->pattern && td->pattern->kind == TypeKind::Func)
@@ -3243,7 +3243,8 @@ Expr* Parser::primary_cxx_local() {
     u32 sym = id.sym;
     if (pending(sym)) return nullptr;
     const Entry* e = lookup(sym);
-    if (!e) return after == Tok::LParen ? primary_cxx_method_call(sym) : primary_cxx_field(sym);
+    if (!e && after == Tok::LParen) return names_hidden_friend(sym) ? nullptr : primary_cxx_method_call(sym);
+    if (!e) return primary_cxx_field(sym);
     if (after == Tok::LParen) return nullptr;
     if (e->kind == EntryKind::EnumConst || (e->kind == EntryKind::Var && e->depth == 0)) {
         auto member_rules = [&] {
@@ -3427,7 +3428,7 @@ Expr* Parser::static_member_call(Type* c, u32 name, Vec<Func*>& cands, bool tmpl
 
 Expr* Parser::nominated_call(u32 ns, u32 sym, SrcLoc loc) {
     auto fn_entry = [&](const Entry& o, u32 n) {
-        return o.depth == 0 && !o.rt && ns_effective(o.ns) == n
+        return o.depth == 0 && !o.rt && !adl_only(o) && ns_effective(o.ns) == n
             && (o.kind == EntryKind::Func || (o.kind == EntryKind::Template && !static_cast<TemplateDef*>(o.p)->is_class));
     };
     Vec<u32> todo{ns_effective(ns)}, found;
@@ -3449,7 +3450,7 @@ Expr* Parser::nominated_call(u32 ns, u32 sym, SrcLoc loc) {
             TemplateDef* td = o.kind == EntryKind::Template ? static_cast<TemplateDef*>(o.p) : nullptr;
             if (td) tds.push_back(td);
             for (Func* f = td ? td->plain : static_cast<Func*>(o.p); f; f = f->next_overload)
-                if (!contains(fs, f)) fs.push_back(f);
+                if (!adl_only(f) && !contains(fs, f)) fs.push_back(f);
         }
     bool tid = peek(1).kind == Tok::Lt;
     if (tid ? tds.empty() : peek(1).kind != Tok::LParen && fs.empty()) return nullptr;
@@ -3541,13 +3542,16 @@ Expr* Parser::primary_member_paths(const Token& id, const Entry* e, bool qualifi
         }
         pos_ = at;
     }
-    bool dep_base_only = e
-        && (e->kind == EntryKind::Template
-            || (!e->rt && (e->kind == EntryKind::Var || e->kind == EntryKind::Func || e->kind == EntryKind::EnumConst)))
-        && cur_class_ && cur_class_->is_struct() && !in_runtime()
+    bool friend_only = (!e || e->rt) && names_hidden_friend(id.sym);
+    bool outside_name = friend_only
+        || (e
+            && (e->kind == EntryKind::Template
+                || (!e->rt
+                    && (e->kind == EntryKind::Var || e->kind == EntryKind::Func || e->kind == EntryKind::EnumConst)))
+            && (!e->rt || interner().name(id.sym).starts_with("operator")) && outside_member_fn(e, id.sym));
+    bool dep_base_only = outside_name && cur_class_ && cur_class_->is_struct() && !in_runtime()
         && any_of(cur_class_->sd->bases, [](const BaseSpec& b) { return b.dependent; })
-        && (!e->rt || interner().name(id.sym).starts_with("operator"))
-        && outside_member_fn(e, id.sym) && only_in_dependent_base(cur_class_, id.sym);
+        && only_in_dependent_base(cur_class_, id.sym);
     bool fn_hides_type = e && e->kind == EntryKind::Type && peek(1).kind != Tok::ColonColon && cur_class_
         && cur_class_->is_struct() && cur_class_->sd->nested_named(id.sym) == e->p
         && (any_of(cur_class_->sd->methods, [&](Func* m) { return m->method == id.sym && !m->is_ctor; })
@@ -3636,7 +3640,7 @@ Expr* Parser::primary_member_paths(const Token& id, const Entry* e, bool qualifi
         }
     }
     if (friend_class_ && !cur_class_ && !qualified && outer_name
-        && !(e && only_in_dependent_base(friend_class_, id.sym))) {
+        && !((e || friend_only) && only_in_dependent_base(friend_class_, id.sym))) {
         Vec<Func*> cands;
         collect_methods(friend_class_, id.sym, cands);
         keep_static_non_friends(cands);
@@ -3956,8 +3960,9 @@ Expr* Parser::fn_template_value(TemplateDef* td, Vec<TArg>& targs, bool has_expl
     Vec<TemplateDef*> tds;
     for (TemplateDef* t = td; t; t = t->next)
         if (t == td || !template_hidden(t)) tds.push_back(t);
-    if (!td->plain) return template_ref(tds, loc);
-    Expr* r = fn_ref(td->plain, loc);
+    Func* plain = first_visible(td->plain);
+    if (!plain) return template_ref(tds, loc);
+    Expr* r = fn_ref(plain, loc);
     mixed_refs_[r] = std::move(tds);
     return r;
 }
@@ -4500,12 +4505,6 @@ Expr* Parser::primary_full() {
         return l && l->rt
             && (l->kind == EntryKind::Func ? static_cast<Func*>(l->p)->c_runtime : rt_plain(l) || name == "abs");
     };
-    auto hidden_friends = [&](const Entry* x) {
-        if (x->kind != EntryKind::Func || !using_std_) return false;
-        for (Func* f = static_cast<Func*>(x->p); f; f = f->next_overload)
-            if (!f->hidden_in || !f->hidden_in->is_class()) return false;
-        return true;
-    };
     auto directive_fn_hidden = [&](const Entry* x) {
         if (x->depth || x->kind != EntryKind::Func || peek(1).kind != Tok::LParen) return false;
         Func* f0 = static_cast<Func*>(x->p);
@@ -4532,7 +4531,7 @@ Expr* Parser::primary_full() {
     if (!qualified && e && !e->rt && cxx()
         && (e->kind == EntryKind::Func
             || (e->kind == EntryKind::Template && !static_cast<TemplateDef*>(e->p)->is_class))
-        && (lib_using(id.sym) || by_directive(e) || hidden_friends(e) || directive_fn_hidden(e))) {
+        && (lib_using(id.sym) || by_directive(e) || directive_fn_hidden(e))) {
         const Entry* l = lookup_q(qual_std, id.sym);
         if (l && l->rt
             && (l->kind == EntryKind::Func
@@ -4627,16 +4626,19 @@ Expr* Parser::primary_full() {
             builtin_std_ = scalar;
         }
         auto adl_own = [&] {
-            return !qualified && is_cmath_name(name) && any_of(trial(), [&](const Expr* x) {
-                Type* t = unref(x->ty);
-                const Entry* f = t->is_class() && t->sd && t->sd->ns ? lookup_in(t->sd->ns, id.sym) : nullptr;
-                if (f && f->kind == EntryKind::Template && !static_cast<TemplateDef*>(f->p)->is_class) return true;
-                Func* g0 = f && f->kind == EntryKind::Func ? static_cast<Func*>(f->p) : nullptr;
-                for (Func* g = g0; g; g = g->next_overload)
-                    for (usize i = g->hidden; i < g->ty->params.size(); ++i)
-                        if (Types::unqual(unref(g->ty->params[i]))->sd == t->sd) return true;
+            if (!adl || id.sym >= table_.size()) return false;
+            if (is_cmath_name(name) && any_of(trial(), [&](const Expr* x) {
+                    Type* t = unref(x->ty);
+                    const Entry* f = t->is_class() && t->sd && t->sd->ns ? lookup_in(t->sd->ns, id.sym) : nullptr;
+                    return f && f->kind == EntryKind::Template && !static_cast<TemplateDef*>(f->p)->is_class;
+                }))
+                return true;
+            if (none_of(table_[id.sym], [](const Entry& o) {
+                    return !o.rt && o.depth == 0 && (o.kind == EntryKind::Func || o.kind == EntryKind::Template);
+                }))
                 return false;
-            });
+            Vec<Expr*> args = trial();
+            return adl_adds_own(id.sym, args);
         };
         Expr* b = builtin_name(id.sym) && (!ns_lib || builtin_std_) && !(peek(1).kind == Tok::LParen && adl_own())
             ? builtin_call(name, loc)
@@ -4657,7 +4659,7 @@ Expr* Parser::primary_full() {
             return fn_ref(f, loc);
         }
     if (cxx() && !qualified && (!e || e->kind == EntryKind::Func) && peek(1).kind == Tok::Lt
-        && (nss_.size() > 1 || !friend_tmpls_.empty() || tmpl_friends_) && !in_pattern_ && !named_cast(id.sym)) {
+        && !in_pattern_ && !named_cast(id.sym)) {
         if (e && e->depth == 0 && !in_runtime()) {
             auto rank = [&](const Entry& x) { return x.rt && !ns_effective(x.ns) ? lib_rank(id.sym) : ns_rank(x.ns); };
             for (const Entry& x : table_[id.sym])
@@ -4691,8 +4693,7 @@ Expr* Parser::primary_full() {
             pos_ = save;
         }
     }
-    if (!e && !qualified && (nss_.size() > 1 || !friend_tmpls_.empty() || tmpl_friends_ || lazy_unquiet())
-        && peek(1).kind == Tok::LParen && id.sym != S_decltype) {
+    if (!e && adl && cxx() && peek(1).kind == Tok::LParen && id.sym != S_decltype) {
         usize save = pos_, n_temps = temps_.size();
         auto caps = capture_marks();
         auto args = call_args();
@@ -4709,7 +4710,7 @@ Expr* Parser::primary_full() {
         if ((e->value & fn_nttp_throws) && peek(1).kind == Tok::LParen) ++not_noexcept_;
         auto sibling = [e](const Entry& o) {
             return (o.kind == EntryKind::Func || (o.kind == EntryKind::Template && !static_cast<TemplateDef*>(o.p)->is_class))
-                && o.ns == e->ns && o.depth == e->depth;
+                && o.ns == e->ns && o.depth == e->depth && !adl_only(o);
         };
         bool usings = cxx() && e->ns != static_cast<Func*>(e->p)->ns && !e->rt
             && any_of(table_[id.sym], [&](const Entry& o) { return sibling(o) && o.p != e->p; });
@@ -4723,7 +4724,9 @@ Expr* Parser::primary_full() {
         if (!qualified && cxx() && peek(1).kind != Tok::LParen) check_declared(id.sym, e, loc);
         if (!cxx() && e->rt && !in_runtime() && rename_pos_ != pos_) [[unlikely]]
             c_undeclared_library_function(static_cast<Func*>(e->p), loc);
-        Expr* r = named_fn_ref(static_cast<Func*>(e->p), adl && !e->value ? id.sym : 0, loc);
+        Func* head = static_cast<Func*>(e->p);
+        if (peek(1).kind != Tok::LParen && !e->value) head = first_visible(head);
+        Expr* r = named_fn_ref(head, adl && !e->value ? id.sym : 0, loc);
         if (usings) [[unlikely]] {
             Vec<Func*> fs;
             Vec<TemplateDef*> tds;
@@ -4731,7 +4734,8 @@ Expr* Parser::primary_full() {
                 if (!sibling(o)) continue;
                 TemplateDef* td = o.kind == EntryKind::Template ? static_cast<TemplateDef*>(o.p) : nullptr;
                 if (td) tds.push_back(td);
-                for (Func* f = td ? td->plain : static_cast<Func*>(o.p); f; f = f->next_overload) fs.push_back(f);
+                for (Func* f = td ? td->plain : static_cast<Func*>(o.p); f; f = f->next_overload)
+                    if (!adl_only(f)) fs.push_back(f);
             }
             overload_refs_[r] = std::move(fs);
             if (!tds.empty()) mixed_refs_[r] = std::move(tds);

@@ -1037,7 +1037,7 @@ Expr* Parser::cast_full(Expr* e, Type* to, bool expl) {
             bool value = !named && e->kind != ExprKind::Int && e->ty->kind == TypeKind::Ptr;
             if ((fn || (e->kind == ExprKind::Int && e->ival > 0) || value) && !t.empty() && !ft->noproto
                 && !to->base->noproto
-                && !(fn && (fn->next_overload || (fn->cls && !fn->is_static))) && warn_on(Warn::FunctionPointerCast)
+                && !(fn && (next_visible(fn) || (fn->cls && !fn->is_static))) && warn_on(Warn::FunctionPointerCast)
                 && !fp_served(ft, to->base)
                 && !(to->base->base == void_type && to->base->params.empty() && !to->base->variadic))
                 fp_cast_sites_.push_back({e->loc, fn, to->base, value ? 0 : e->ival, value ? ft : nullptr});
@@ -1140,7 +1140,7 @@ Expr* Parser::cast_full(Expr* e, Type* to, bool expl) {
     if (e->kind == ExprKind::FuncRef && to->kind == TypeKind::Ptr && to->base->kind == TypeKind::Func) {
         Func* f = target_overload(e, to->base);
         if (!f && template_refs_.contains(e->fn)) f = template_ref_for(e->fn, to->base, e->loc);
-        if (!f && cxx() && (e->fn->next_overload || (e->fn->cls && overload_refs_.contains(e)))) {
+        if (!f && cxx() && (next_visible(e->fn) || (e->fn->cls && overload_refs_.contains(e)))) {
             if (sfinae_fails()) return int_lit(0, to, e->loc);
             fatal(e->loc, "no matches converting function '{}' to type '{}'", String(interner().name(e->fn->name)),
                   Types::display(to));

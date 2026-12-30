@@ -531,16 +531,19 @@ void Parser::explain_operator(ExprKind op, Expr* l, Expr* r) {
     Vec<Func*> cands;
     if (l->ty->is_class()) collect_methods(l->ty, sym, cands);
     TemplateDef* tds = nullptr;
-    if (const Entry* e = lookup(sym)) {
+    const Entry* e = lookup(sym);
+    if (e) {
         Func* head = e->kind == EntryKind::Func ? static_cast<Func*>(e->p)
             : e->kind == EntryKind::Template       ? static_cast<TemplateDef*>(e->p)->plain
                                                    : nullptr;
         for (Func* f = head; f; f = f->next_overload) cands.push_back(f);
         if (e->kind == EntryKind::Template && !static_cast<TemplateDef*>(e->p)->runtime) tds = static_cast<TemplateDef*>(e->p);
     }
+    Vec<Expr*> ops{l, r};
+    adl_cands(sym, ops, e, nullptr, cands);
+    drop_unassociated_friends(cands, ops);
     erase_if(cands, [](Func* f) { return f->runtime; });
     if (cands.empty() && !tds) return;
-    Vec<Expr*> ops{l, r};
     Override sv(overload_tmpls_, tds);
     explain_candidates(cands, ops, "operator", sym);
 }

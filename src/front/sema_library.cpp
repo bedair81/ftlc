@@ -3165,7 +3165,9 @@ bool Parser::adl_adds_own(u32 sym, Vec<Expr*>& a) {
     for (Expr* x : a) {
         Type* t = unref(x->ty);
         while (t->kind == TypeKind::Ptr || t->kind == TypeKind::Array) t = t->base;
-        own |= (t->is_class() && t->sd && t->sd->user_class && t->sd->ns) || t->kind == TypeKind::Func || t->is_enum;
+        own |= (t->is_class() && t->sd && t->sd->user_class
+                && (t->sd->ns || contains(befrienders_[plain_name(sym)], t->sd)))
+            || t->kind == TypeKind::Func || t->is_enum;
     }
     if (!own) return false;
     Vec<Func*> cands;
@@ -3227,9 +3229,10 @@ Expr* Parser::finish_hooked_call(u32 sym, Vec<Expr*>& a, bool qualified, bool ad
                 && !t->is_class();
         if (own_beats_hook(sym, a, lib)) return nullptr;
     }
-    if (swap) return swap_expand(a, false, qualified, loc);
+    if (swap && a.size() == 2) return swap_expand(a, false, qualified, loc);
     if (invoke && !a.empty() && in_runtime()) return invoke_expand(a, loc);
     if (!(adl && adl_adds_own(sym, a))) {
+        if (swap) return swap_expand(a, false, qualified, loc);
         if (sort && a.size() >= 2 && a.size() <= (is_hook(sym, HookId::lib_reverse) ? 2u : 3u)
             && same_type(Types::unqual(rvalue(a[0])->ty), Types::unqual(rvalue(a[1])->ty)))
             return algorithm_call(interner().name(sym), a, loc);
@@ -3731,7 +3734,7 @@ Expr* Parser::finish_move(Expr* x, const MoveSyntax& syntax, SrcLoc loc) {
     else if (fwd_to && x->ty->is_class() && !same_type(Types::unqual(x->ty), Types::unqual(fwd_to))
              && !is_dependent(fwd_to) && !is_dependent(x->ty) && !(fwd_to->is_class() && is_base_of(fwd_to, x->ty, nullptr)))
         x = deref(bind_reference(ref(fwd_cv ? Types::qual(fwd_to, fwd_cv) : fwd_to), x), loc);
-    if (x->kind == ExprKind::FuncRef && !x->fn->next_overload && !template_refs_.contains(x->fn)
+    if (x->kind == ExprKind::FuncRef && !next_visible(x->fn) && !template_refs_.contains(x->fn)
         && !overload_refs_.contains(x) && !mixed_refs_.contains(x)) {
         Expr* p = decay(x);
         return un(ExprKind::Deref, p->ty->base, p);
