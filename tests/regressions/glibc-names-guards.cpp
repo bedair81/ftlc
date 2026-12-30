@@ -10,6 +10,8 @@
 #include <linux/time_types.h>
 #include <linux/tiocl.h>
 #include <sys/ioctl.h>
+#include <sys/prctl.h>
+#include <sys/rseq.h>
 #ifndef SHF_COMPRESSED
 struct Elf64_Chdr {
     Elf64_Word ch_type, ch_reserved;
@@ -51,4 +53,16 @@ static __kernel_timespec stamp;
 static ethtool_value value;
 #endif
 static_assert(TCGETS2 == 0x802C542A && TIOCGSERIAL == 0x541E && SIOCETHTOOL == 0x8946);
+#ifndef PR_SET_SECCOMP
+struct sock_filter {
+    unsigned short code;
+};
+#endif
+#if defined(PR_RSEQ_SLICE_EXTENSION) || defined(PR_RSEQ_SLICE_EXTENSION_SET)
+static struct rseq area;
+#endif
+#ifndef PR_SET_SECUREBITS
+#define SECBIT_NOROOT 1
+#endif
+static_assert(sizeof(sock_filter) == 2 && SECBIT_NOROOT == 1 && PR_SET_SECCOMP == 22 && PR_SET_SECUREBITS == 28);
 int main() {}
