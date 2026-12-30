@@ -509,7 +509,7 @@ static bool provided_linux_header(StringView n) {
         " linux/fiemap.h linux/aio_abi.h linux/mempolicy.h linux/taskstats.h linux/magic.h linux/netlink.h"
         " linux/rtnetlink.h linux/if_link.h linux/if_addr.h linux/neighbour.h linux/if.h linux/openat2.h"
         " linux/xattr.h linux/ioctl.h linux/types.h linux/version.h linux/landlock.h sys/xattr.h net/if.h"
-        " linux/prctl.h sys/fsuid.h linux/stat.h linux/falloc.h linux/mount.h sys/swap.h ";
+        " linux/prctl.h sys/fsuid.h linux/stat.h linux/falloc.h linux/mount.h sys/swap.h sys/timex.h ";
     return listed_word(names, n);
 #else
     (void)n;
@@ -1529,6 +1529,8 @@ static void header_gated_macros(I&& included, T&& text, F&& fn, N&& intm, bool u
         text("EX_OK 0\nEX__BASE 64\nEX_USAGE 64\nEX_DATAERR 65\nEX_NOINPUT 66\nEX_NOUSER 67\nEX_NOHOST 68\n"
              "EX_UNAVAILABLE 69\nEX_SOFTWARE 70\nEX_OSERR 71\nEX_OSFILE 72\nEX_CANTCREAT 73\nEX_IOERR 74\n"
              "EX_TEMPFAIL 75\nEX_PROTOCOL 76\nEX_NOPERM 77\nEX_CONFIG 78\nEX__MAX 78\n");
+    if (included("sys/msg.h")) text("msg_cbytes __msg_cbytes\n");
+    if (included("sys/shm.h")) text("SHMLBA (__ftl_page_size())\n");
     if (included("sys/param.h")) intm("NOFILE", 256), intm("MAXHOSTNAMELEN", target_os_macos ? 256 : 64);
     if (included("sys/stat.h")) intm("ACCESSPERMS", 0777), intm("ALLPERMS", 07777), intm("DEFFILEMODE", 0666);
     if (included("dirent.h")) fn("IFTODT(mode) (((mode) & 0170000) >> 12)\nDTTOIF(dirtype) ((dirtype) << 12)\n");
@@ -1600,6 +1602,8 @@ static void header_gated_macros(I&& included, T&& text, F&& fn, N&& intm, bool u
 #if defined(FTL_OS_LINUX)
     // It is unsigned in the table, as in glibc's header.
     if (uapi && included("linux/mount.h") && !included("sys/mount.h")) text("MS_NOUSER (1 << 31)\n");
+    // The kernel's struct has int members, glibc's has long ones.
+    if (uapi && included("linux/shm.h") && !included("sys/shm.h")) text("shminfo __ftl_kernel_shminfo\n");
     // Without the requests whose struct or names the library lacks, such as PTRACE_GETREGSET and PT_ARCH_PRCTL: a
     // program that finds no such name often declares them itself.
     if (included("sys/ptrace.h")) {

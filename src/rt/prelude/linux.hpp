@@ -174,9 +174,97 @@ long process_madvise(int pidfd, const struct iovec* v, unsigned long n, int advi
 }
 int process_mrelease(int pidfd, unsigned flags) { return (int)__ftl_sysret(__builtin_syscall(448, pidfd, flags)); }
 
+//@section-cr sys/uio.h
+long process_vm_readv(int pid, const struct iovec* to, unsigned long nto, const struct iovec* from,
+                      unsigned long nfrom, unsigned long flags) {
+  return __ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(310, 270), pid, (long)to, (long)nto, (long)from, (long)nfrom,
+      (long)flags));
+}
+long process_vm_writev(int pid, const struct iovec* from, unsigned long nfrom, const struct iovec* to,
+                       unsigned long nto, unsigned long flags) {
+  return __ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(311, 271), pid, (long)from, (long)nfrom, (long)to, (long)nto,
+      (long)flags));
+}
+
 //@section-cr linux/prctl.h
 struct prctl_mm_map {
   __u64 start_code, end_code, start_data, end_data, start_brk, brk, start_stack;
   __u64 arg_start, arg_end, env_start, env_end, *auxv;
   __u32 auxv_size, exe_fd;
 };
+
+//@section-cr linux/timex.h sys/timex.h time.h
+struct timex {
+  unsigned modes;
+  long offset, freq, maxerror, esterror;
+  int status;
+  long constant, precision, tolerance;
+  struct timeval time;
+  long tick, ppsfreq, jitter;
+  int shift;
+  long stabil, jitcnt, calcnt, errcnt, stbcnt;
+  int tai;
+  int : 32, : 32, : 32, : 32, : 32, : 32, : 32, : 32, : 32, : 32, : 32;
+};
+
+//@section-cr time.h
+int clock_adjtime(int id, struct timex* t) {
+  return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(305, 266), id, (long)t));
+}
+
+//@section-cr sys/timex.h
+int adjtimex(struct timex* t) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(159, 171), (long)t)); }
+int ntp_adjtime(struct timex* t) { return adjtimex(t); }
+struct ntptimeval {
+  struct timeval time;
+  long maxerror, esterror, tai, __glibc_reserved1, __glibc_reserved2, __glibc_reserved3, __glibc_reserved4;
+};
+int ntp_gettime(struct ntptimeval* n) {
+  struct timex t;
+  t.modes = 0;
+  int state = adjtimex(&t);
+  if (state < 0) return state;
+  memset(n, 0, sizeof *n);
+  n->time = t.time, n->maxerror = t.maxerror, n->esterror = t.esterror, n->tai = t.tai;
+  return state;
+}
+int ntp_gettimex(struct ntptimeval* n) { return ntp_gettime(n); }
+
+//@section-cr sys/resource.h
+typedef unsigned long rlim64_t;
+struct rlimit64 { rlim64_t rlim_cur, rlim_max; };
+int prlimit64(int pid, int resource, const struct rlimit64* limit, struct rlimit64* old) {
+  return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_prlimit64, pid, resource, (long)limit, (long)old));
+}
+int getrlimit64(int resource, struct rlimit64* limit) { return prlimit64(0, resource, 0, limit); }
+int setrlimit64(int resource, const struct rlimit64* limit) { return prlimit64(0, resource, limit, 0); }
+
+//@section-cr sys/epoll.h
+struct epoll_params {
+  unsigned busy_poll_usecs;
+  unsigned short busy_poll_budget;
+  unsigned char prefer_busy_poll, __pad;
+};
+int epoll_pwait2(int ep, struct epoll_event* evs, int n, const struct timespec* timeout, const sigset_t* mask) {
+  return (int)__ftl_sysret(__builtin_syscall(441, ep, (long)evs, n, (long)timeout, (long)mask, 8));
+}
+
+//@section-cr linux/msg.h sys/msg.h
+struct msginfo { int msgpool, msgmap, msgmax, msgmnb, msgmni, msgssz, msgtql; unsigned short msgseg; };
+
+//@section-cr linux/sem.h sys/sem.h
+struct seminfo { int semmap, semmni, semmns, semmnu, semmsl, semopm, semume, semusz, semvmx, semaem; };
+
+//@section-cr sys/sem.h
+int semtimedop(int id, struct sembuf* ops, unsigned long n, const struct timespec* timeout) {
+  return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(220, 192), id, (long)ops, (long)n, (long)timeout));
+}
+
+//@section-cr linux/shm.h sys/shm.h
+struct shm_info { int used_ids; unsigned long shm_tot, shm_rss, shm_swp, swap_attempts, swap_successes; };
+
+//@section-cr linux/shm.h
+struct __ftl_kernel_shminfo { int shmmax, shmmin, shmmni, shmseg, shmall; };
+
+//@section-cr sys/shm.h
+struct shminfo { unsigned long shmmax, shmmin, shmmni, shmseg, shmall, __unused1, __unused2, __unused3, __unused4; };

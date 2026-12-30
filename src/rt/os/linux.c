@@ -934,6 +934,8 @@ long pwritev2(int fd, const struct iovec* v, int n, long off, int flags) {
   if (r == -38 && !flags) return off == -1 ? writev(fd, v, n) : pwritev(fd, v, n, off);
   return __ftl_sysret(r);
 }
+long preadv64v2(int fd, const struct iovec* v, int n, long off, int flags) { return preadv2(fd, v, n, off, flags); }
+long pwritev64v2(int fd, const struct iovec* v, int n, long off, int flags) { return pwritev2(fd, v, n, off, flags); }
 typedef int idtype_t;
 int waitid(idtype_t type, unsigned id, siginfo_t* info, int options) {
   return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(247, 95), (long)type, (long)id, (long)info, options, 0L));
@@ -1194,6 +1196,7 @@ int timer_delete(timer_t t) {
   return r;
 }
 struct ipc_perm { int __key; unsigned uid, gid, cuid, cgid; unsigned short mode, __pad1, __seq, __pad2; unsigned long __unused1, __unused2; };
+typedef unsigned long msgqnum_t, msglen_t, shmatt_t;
 struct msqid_ds {
   struct ipc_perm msg_perm;
   long msg_stime, msg_rtime, msg_ctime;
@@ -1345,6 +1348,9 @@ long getdents64(int fd, void* p, unsigned long n) {
   return __ftl_sysret(__builtin_syscall(__FTL_NR_getdents64, fd, (long)p, n > 0x7fffffff ? 0x7fffffffL : (long)n));
 }
 int syncfs(int fd) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(306, 267), fd)); }
+int clock_settime(int id, const struct timespec* ts) {
+  return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(227, 112), id, (long)ts));
+}
 int ttyname_r(int fd, char* buf, unsigned long n) {
   if (!isatty(fd)) return errno;
   char path[32] = "/proc/self/fd/";
