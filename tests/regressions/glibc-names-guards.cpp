@@ -1,6 +1,15 @@
 // The library lacks a struct, a function or macros that belong to these names, so they work as values, but #ifdef does
 // not see them. A program that declares those itself in that case still compiles.
+#include <asm/termbits.h>
 #include <elf.h>
+#include <linux/ethtool.h>
+#include <linux/if_bridge.h>
+#include <linux/if_ppp.h>
+#include <linux/if_slip.h>
+#include <linux/serial.h>
+#include <linux/time_types.h>
+#include <linux/tiocl.h>
+#include <sys/ioctl.h>
 #ifndef SHF_COMPRESSED
 struct Elf64_Chdr {
     Elf64_Word ch_type, ch_reserved;
@@ -17,4 +26,29 @@ struct Elf64_Syminfo {
 #endif
 static_assert(sizeof(Elf64_Chdr) == 24 && sizeof(Elf64_Relr) == 8 && sizeof(Elf64_Syminfo) == 4);
 static_assert(SHF_COMPRESSED == 0x800 && SHT_RELR == 19);
+#ifdef TCGETS2
+static termios2 speed;
+#endif
+#if defined(TIOCGSERIAL) || defined(TIOCGRS485)
+static serial_struct serial;
+#endif
+#ifdef TIOCLINUX
+static int shift = TIOCL_GETSHIFTSTATE;
+#endif
+#if defined(SIOCGIFBR) || defined(SIOCBRADDIF)
+static __bridge_info bridge;
+#endif
+#ifdef N_PPP
+static int unit = PPPIOCGUNIT;
+#endif
+#ifdef N_SLIP
+static int mode = SL_MODE_SLIP;
+#endif
+#ifdef SIOCGSTAMPNS_NEW
+static __kernel_timespec stamp;
+#endif
+#ifdef SIOCETHTOOL
+static ethtool_value value;
+#endif
+static_assert(TCGETS2 == 0x802C542A && TIOCGSERIAL == 0x541E && SIOCETHTOOL == 0x8946);
 int main() {}
