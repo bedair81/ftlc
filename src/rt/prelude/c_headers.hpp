@@ -514,6 +514,18 @@ typedef unsigned long Elf64_Addr;
 typedef unsigned long Elf64_Off;
 typedef unsigned short Elf64_Section;
 typedef Elf64_Half Elf64_Versym;
+typedef Elf64_Xword Elf64_Relr;
+typedef unsigned short Elf32_Half;
+typedef unsigned int Elf32_Word;
+typedef int Elf32_Sword;
+typedef unsigned long Elf32_Xword;
+typedef long Elf32_Sxword;
+typedef unsigned int Elf32_Addr;
+typedef unsigned int Elf32_Off;
+typedef unsigned short Elf32_Section;
+typedef Elf32_Half Elf32_Versym;
+typedef Elf32_Word Elf32_Relr;
+typedef Elf32_Addr Elf32_Conflict;
 constexpr int EI_NIDENT = 16, EI_MAG0 = 0, EI_MAG1 = 1, EI_MAG2 = 2, EI_MAG3 = 3, EI_CLASS = 4, EI_DATA = 5,
               EI_VERSION = 6, EI_OSABI = 7, EI_ABIVERSION = 8, EI_PAD = 9;
 constexpr char ELFMAG[] = "\177ELF";
@@ -534,6 +546,21 @@ constexpr unsigned char ELF64_ST_TYPE(unsigned char i) { return i & 0xf; }
 constexpr unsigned char ELF64_ST_INFO(unsigned char b, unsigned char t) { return (b << 4) + (t & 0xf); }
 constexpr unsigned ELF64_R_SYM(unsigned long i) { return i >> 32; }
 constexpr unsigned ELF64_R_TYPE(unsigned long i) { return i & 0xffffffff; }
+constexpr unsigned long ELF64_R_INFO(unsigned long s, unsigned long t) { return (s << 32) + t; }
+constexpr int ELF64_ST_VISIBILITY(int o) { return o & 3; }
+constexpr unsigned long ELF64_M_SYM(unsigned long i) { return i >> 8; }
+constexpr unsigned char ELF64_M_SIZE(unsigned long i) { return i; }
+constexpr unsigned long ELF64_M_INFO(unsigned long s, unsigned char n) { return (s << 8) + n; }
+constexpr int ELF32_ST_BIND(unsigned char i) { return i >> 4; }
+constexpr int ELF32_ST_TYPE(int i) { return i & 0xf; }
+constexpr int ELF32_ST_INFO(int b, int t) { return (b << 4) + (t & 0xf); }
+constexpr unsigned ELF32_R_SYM(unsigned i) { return i >> 8; }
+constexpr unsigned ELF32_R_TYPE(unsigned i) { return i & 0xff; }
+constexpr unsigned ELF32_R_INFO(unsigned s, unsigned t) { return (s << 8) + (t & 0xff); }
+constexpr int ELF32_ST_VISIBILITY(int o) { return o & 3; }
+constexpr unsigned ELF32_M_SYM(unsigned i) { return i >> 8; }
+constexpr unsigned char ELF32_M_SIZE(unsigned i) { return i; }
+constexpr unsigned ELF32_M_INFO(unsigned s, unsigned char n) { return (s << 8) + n; }
 struct Elf64_Ehdr {
   unsigned char e_ident[16];
   Elf64_Half e_type, e_machine;
@@ -596,6 +623,112 @@ struct Elf64_auxv_t {
 struct Elf64_Rel {
   Elf64_Addr r_offset;
   Elf64_Xword r_info;
+};
+struct Elf64_Chdr {
+  Elf64_Word ch_type, ch_reserved;
+  Elf64_Xword ch_size, ch_addralign;
+};
+struct Elf64_Syminfo {
+  Elf64_Half si_boundto, si_flags;
+};
+struct Elf64_Verneed {
+  Elf64_Half vn_version, vn_cnt;
+  Elf64_Word vn_file, vn_aux, vn_next;
+};
+struct Elf64_Vernaux {
+  Elf64_Word vna_hash;
+  Elf64_Half vna_flags, vna_other;
+  Elf64_Word vna_name, vna_next;
+};
+struct Elf64_Move {
+  Elf64_Xword m_value, m_info, m_poffset;
+  Elf64_Half m_repeat, m_stride;
+};
+struct Elf64_Lib {
+  Elf64_Word l_name, l_time_stamp, l_checksum, l_version, l_flags;
+};
+struct Elf32_Ehdr {
+  unsigned char e_ident[16];
+  Elf32_Half e_type, e_machine;
+  Elf32_Word e_version;
+  Elf32_Addr e_entry;
+  Elf32_Off e_phoff, e_shoff;
+  Elf32_Word e_flags;
+  Elf32_Half e_ehsize, e_phentsize, e_phnum, e_shentsize, e_shnum, e_shstrndx;
+};
+struct Elf32_Phdr {
+  Elf32_Word p_type;
+  Elf32_Off p_offset;
+  Elf32_Addr p_vaddr, p_paddr;
+  Elf32_Word p_filesz, p_memsz, p_flags, p_align;
+};
+struct Elf32_Shdr {
+  Elf32_Word sh_name, sh_type, sh_flags;
+  Elf32_Addr sh_addr;
+  Elf32_Off sh_offset;
+  Elf32_Word sh_size, sh_link, sh_info, sh_addralign, sh_entsize;
+};
+struct Elf32_Sym {
+  Elf32_Word st_name;
+  Elf32_Addr st_value;
+  Elf32_Word st_size;
+  unsigned char st_info, st_other;
+  Elf32_Section st_shndx;
+};
+struct Elf32_Rel {
+  Elf32_Addr r_offset;
+  Elf32_Word r_info;
+};
+struct Elf32_Rela {
+  Elf32_Addr r_offset;
+  Elf32_Word r_info;
+  Elf32_Sword r_addend;
+};
+struct Elf32_Nhdr {
+  Elf32_Word n_namesz, n_descsz, n_type;
+};
+struct Elf32_Chdr {
+  Elf32_Word ch_type, ch_size, ch_addralign;
+};
+struct Elf32_Syminfo {
+  Elf32_Half si_boundto, si_flags;
+};
+struct Elf32_Dyn {
+  Elf32_Sword d_tag;
+  union {
+    Elf32_Word d_val;
+    Elf32_Addr d_ptr;
+  } d_un;
+};
+struct Elf32_Verdef {
+  Elf32_Half vd_version, vd_flags, vd_ndx, vd_cnt;
+  Elf32_Word vd_hash, vd_aux, vd_next;
+};
+struct Elf32_Verdaux {
+  Elf32_Word vda_name, vda_next;
+};
+struct Elf32_Verneed {
+  Elf32_Half vn_version, vn_cnt;
+  Elf32_Word vn_file, vn_aux, vn_next;
+};
+struct Elf32_Vernaux {
+  Elf32_Word vna_hash;
+  Elf32_Half vna_flags, vna_other;
+  Elf32_Word vna_name, vna_next;
+};
+struct Elf32_Move {
+  Elf32_Xword m_value;
+  Elf32_Word m_info, m_poffset;
+  Elf32_Half m_repeat, m_stride;
+};
+struct Elf32_Lib {
+  Elf32_Word l_name, l_time_stamp, l_checksum, l_version, l_flags;
+};
+struct Elf32_auxv_t {
+  unsigned a_type;
+  union {
+    unsigned a_val;
+  } a_un;
 };
 constexpr long DT_NULL = 0, DT_NEEDED = 1, DT_PLTRELSZ = 2, DT_PLTGOT = 3, DT_HASH = 4, DT_STRTAB = 5, DT_SYMTAB = 6,
                DT_RELA = 7, DT_RELASZ = 8, DT_RELAENT = 9, DT_STRSZ = 10, DT_SYMENT = 11, DT_INIT = 12, DT_FINI = 13,
