@@ -2045,7 +2045,7 @@ Type* Parser::enum_spec(StructDef* owner) {
     bool defined = is(Tok::LBrace);
     if (defined && name && !cxx() && name < table_.size() && !in_runtime())
         for (const Entry& e : table_[name])
-            if (e.kind == EntryKind::Type && e.value == 1 && e.depth == depth())
+            if (e.kind == EntryKind::Type && !e.rt && e.value == 1 && e.depth == depth())
                 fatal(name_at, "redefinition of 'enum {}'", interner().name(name));
     if (accept(Tok::LBrace)) {
         i64 v = 0, lo = 0, hi = 0;
