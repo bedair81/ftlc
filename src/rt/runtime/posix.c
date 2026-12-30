@@ -654,7 +654,10 @@ int getifaddrs(struct ifaddrs** out) { *out = 0; errno = 38; return -1; }
 void freeifaddrs(struct ifaddrs* a) { (void)a; }
 struct ifmap { unsigned long mem_start, mem_end; unsigned short base_addr; unsigned char irq, dma, port; };
 struct ifreq {
-  union { char ifr_name[16]; };
+  union {
+    char ifr_name[16];
+    union { char ifrn_name[16]; } ifr_ifrn;
+  };
   union {
     struct sockaddr ifr_addr, ifr_dstaddr, ifr_broadaddr, ifr_netmask, ifr_hwaddr;
     short ifr_flags;
@@ -662,9 +665,24 @@ struct ifreq {
     struct ifmap ifr_map;
     char ifr_slave[16], ifr_newname[16];
     char* ifr_data;
+    union {
+      struct sockaddr ifru_addr, ifru_dstaddr, ifru_broadaddr, ifru_netmask, ifru_hwaddr;
+      short ifru_flags;
+      int ifru_ivalue, ifru_mtu;
+      struct ifmap ifru_map;
+      char ifru_slave[16], ifru_newname[16];
+      char* ifru_data;
+    } ifr_ifru;
   };
 };
-struct ifconf { int ifc_len; union { char* ifc_buf; struct ifreq* ifc_req; }; };
+struct ifconf {
+  int ifc_len;
+  union {
+    char* ifc_buf;
+    struct ifreq* ifc_req;
+    union { char* ifcu_buf; struct ifreq* ifcu_req; } ifc_ifcu;
+  };
+};
 static long __ftl_ifreq(unsigned long req, char name[16], int* index) {
   struct { char name[16]; int index; char rest[20]; } r = {{0}, *index, {0}};
   for (int i = 0; i < 16 && name[i]; ++i) r.name[i] = name[i];

@@ -89,7 +89,7 @@ static constexpr HeaderInt listed_header_ints[] = {
     {"FALLOC_FL_INSERT_RANGE", 0x20}, {"FALLOC_FL_NO_HIDE_STALE", 4}, {"FALLOC_FL_UNSHARE_RANGE", 0x40},
     {"FALLOC_FL_WRITE_ZEROES", 0x80}, {"FALLOC_FL_ZERO_RANGE", 0x10},
     {" fcntl.h ", 0}, {"FAPPEND", 0x400}, {"FFSYNC", 0x101000}, {"FNDELAY", 0x800}, {"FNONBLOCK", 0x800},
-    {"MAX_HANDLE_SZ", 0x80},
+    {"F_GETLK64", 5}, {"F_SETLK64", 6}, {"F_SETLKW64", 7}, {"MAX_HANDLE_SZ", 0x80},
     {" signal.h sys/file.h unistd.h ", 0}, {"L_INCR", 1}, {"L_SET", 0}, {"L_XTND", 2},
     {" asm/mman.h linux/mman.h sys/mman.h ", 0}, {"MADV_COLD", 0x14}, {"MADV_COLLAPSE", 0x19}, {"MADV_DODUMP", 0x11},
     {"MADV_DONTDUMP", 0x10}, {"MADV_DONTNEED_LOCKED", 0x18}, {"MADV_GUARD_INSTALL", 0x66}, {"MADV_GUARD_REMOVE", 0x67},

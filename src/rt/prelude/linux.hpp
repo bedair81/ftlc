@@ -92,6 +92,21 @@ int name_to_handle_at(int dir, const char* path, struct file_handle* h, int* mou
 int open_by_handle_at(int mount_fd, struct file_handle* h, int flags) {
   return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_ARCH(304, 265), mount_fd, (long)h, flags));
 }
+int posix_fadvise64(int fd, long off, long len, int advice) { return posix_fadvise(fd, off, len, advice); }
+int posix_fallocate64(int fd, long off, long len) { return posix_fallocate(fd, off, len); }
+int fallocate64(int fd, int mode, long off, long len) { return fallocate(fd, mode, off, len); }
+int creat64(const char* path, unsigned mode) { return creat(path, mode); }
+struct flock64 { short l_type, l_whence; long l_start, l_len; int l_pid; };
+int fcntl64(int fd, int cmd, ...) {
+  va_list ap;
+  va_start(ap, cmd);
+  long arg = va_arg(ap, long);
+  va_end(ap);
+  return fcntl(fd, cmd, arg);
+}
+
+//@section-cr fcntl.h unistd.h
+int lockf64(int fd, int cmd, long len) { return lockf(fd, cmd, len); }
 
 //@section-cr linux/mount.h
 enum fsconfig_command {
@@ -250,6 +265,7 @@ int epoll_pwait2(int ep, struct epoll_event* evs, int n, const struct timespec* 
 }
 
 //@section-cr linux/msg.h sys/msg.h
+struct msgbuf { long mtype; char mtext[1]; };
 struct msginfo { int msgpool, msgmap, msgmax, msgmnb, msgmni, msgssz, msgtql; unsigned short msgseg; };
 
 //@section-cr linux/sem.h sys/sem.h

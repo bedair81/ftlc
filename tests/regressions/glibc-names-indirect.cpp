@@ -16,5 +16,5 @@ static_assert(BUS_MCEERR_AR == 4 && SEEK_HOLE == 4 && ADJ_TAI == 0x80 && STA_NAN
 static_assert(sizeof(struct statx) == 256 && sizeof(file_handle) == 8 && sizeof(timex) == 208);
 int main() {
     timex t = {};
-    return clock_adjtime(CLOCK_REALTIME, &t) < 0;
+    return clock_adjtime(CLOCK_REALTIME, &t) < 0 || posix_fadvise64(-1, 0, 0, 0) == 0;
 }
