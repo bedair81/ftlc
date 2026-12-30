@@ -255,6 +255,7 @@ struct Sanitize {
     u32 abort = 0;
     bool trap = false;
     bool cxx20_shift = false;
+    bool asked = false;  // with -fsanitize, not only with -ftrapv
 };
 extern Sanitize sanitize;
 inline bool signed_wrap = false;

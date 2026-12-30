@@ -11,7 +11,7 @@ namespace {
 constexpr int warn_count = int(Warn::Count);
 constexpr int warn_slots = (warn_count + 7) / 8 * 8;
 enum PragmaLevel : u8 { PragmaNone, PragmaIgnored, PragmaWarning, PragmaError };
-enum PragmaOpKind : u8 { PragmaPush, PragmaPop, PragmaSet };
+enum PragmaOpKind : u8 { PragmaPush, PragmaPop, PragmaSet, PragmaIgnoreAttribute };
 
 using FixEdit = DiagFixEdit;
 
@@ -80,6 +80,7 @@ struct DiagState {
         u16 w;
         u32 rank = ~u32{0};
     };
+    String ignored_attributes = ",";
     Vec<String> pragma_names;
     Vec<PragmaOp> pragmas;
     bool pragma_enables[warn_slots] = {};

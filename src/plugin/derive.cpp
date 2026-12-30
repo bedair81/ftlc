@@ -46,6 +46,22 @@ static usize split_plugin_attributes(Vec<Token>& t, usize i, usize j, Vec<Token>
     return start;
 }
 
+// Whether -Wno-attributes= lists the attribute that starts at `k`, or for `using ns: a, b` every one of them.
+static bool ignored_attributes(const Vec<Token>& t, usize k, usize to, bool all) {
+    StringView ns = attr_plain_name(interner().name(t[k].sym));
+    auto ignored = [&](usize i) {
+        StringView name = t[i].kind == Tok::Ident ? attr_plain_name(interner().name(t[i].sym)) : "";
+        return diag_ignores_attribute(ns, name, t[k].loc());
+    };
+    if (!all) return ignored(k + 2);
+    int d = 0;
+    for (usize i = k + 1; i < to; ++i) {
+        if (d == 0 && (i == k + 1 || t[i].kind == Tok::Comma) && !ignored(i + 1)) return false;
+        d += nesting(t[i].kind);
+    }
+    return true;
+}
+
 static void unknown_attribute_namespaces(const Vec<Token>& t, usize from, usize to) {
     bool u = using_namespace(t, from, to);
     for (usize k = from, d = 0; k + 1 < to; ++k) {
@@ -57,7 +73,8 @@ static void unknown_attribute_namespaces(const Vec<Token>& t, usize from, usize 
         if (d != 0 || !entry) continue;
         StringView ns = interner().name(t[k].sym);
         if (ns == "gnu" || ns == "__gnu__" || ns == "clang" || ns == "_Clang" || ns == "msvc" || ns == "omp"
-            || ns == "riscv" || ns == "nv" || Plugin::find(ns))
+            || ns == "riscv" || ns == "nv" || ns == "gsl" || Plugin::find(ns)
+            || ignored_attributes(t, k, to, u))
             continue;
         warning(Warn::Attributes, t[k].loc(), "unknown attribute namespace `{}` (no plugin of that name): ignored",
                 String(ns));

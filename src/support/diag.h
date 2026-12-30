@@ -59,7 +59,7 @@ enum WarnGroups : u16 {
     X(Perf, "perf", WPerf) \
     X(Include, "include", WNotEverything) \
     X(Padding, "padding", WAll) \
-    X(Attributes, "attributes", WAll) \
+    X(Attributes, "attributes", WDefault | WAll) \
     X(EnumCompare, "enum-compare", WDefault | WAll) \
     X(Format, "format", WDefault | WAll) \
     X(Switch, "switch", WDefault | WAll) \
@@ -137,6 +137,12 @@ void diag_set_cxx_std(int year);
 void diag_pragma(SrcLoc at, StringView text, u32 rank = ~u32{0});
 bool diag_pragma_ignores(Warn w, SrcLoc loc);
 bool diag_pragma_errors(Warn w, SrcLoc loc);
+// The name of an attribute or its vendor without the `__` around it.
+inline StringView attr_plain_name(StringView m) {
+    return m.size() > 4 && m.starts_with("__") && m.ends_with("__") ? m.substr(2, m.size() - 4) : m;
+}
+void diag_ignore_attributes(StringView list);
+bool diag_ignores_attribute(StringView vendor, StringView name, SrcLoc loc);
 void diag_set_unit_lines(const Vec<u32>* firsts);
 bool diag_set_werror(const char* name, bool on);
 void diag_set_no_warnings(bool on);

@@ -3039,6 +3039,43 @@ struct Preprocessor {
             "tls_model"};
         return any_of(gnu, [&](const char* g) { return a == g; });
     }
+    // Ignoring one of these cannot change what a program does that is built from source alone, for a 64-bit target.
+    static bool harmless_attribute(StringView a) {
+        static constexpr StringView names = " "
+            "abi_tag access acquire_capability acquire_handle acquire_shared_capability acquired_after "
+            "acquired_before alloc_token allocating always_destroy analyzer_noreturn annotate annotate_type "
+            "argument_with_type_tag assert_capability assert_exclusive_lock assert_shared_capability "
+            "assert_shared_lock assume availability blocking btf_decl_tag btf_type_tag callable_when callback "
+            "called_once capability cdecl cf_check cf_consumed cf_returns_not_retained cf_returns_retained common "
+            "consumable consumable_auto_cast_state consumable_set_state_on_read convergent copy coro_await_elidable "
+            "coro_await_elidable_argument coro_disable_lifetimebound coro_lifetimebound "
+            "coro_only_destroy_when_complete coro_return_type coro_wrapper counted_by counted_by_or_null "
+            "designated_init diagnose_as_builtin diagnose_if disable_tail_calls "
+            "enforce_tcb enforce_tcb_leaf enum_extensibility error exclude_from_explicit_instantiation "
+            "exclusive_lock_function exclusive_locks_required exclusive_trylock_function expected_throw "
+            "external_source_symbol fastcall fd_arg fd_arg_read fd_arg_write flag_enum format_matches guarded_by "
+            "guarded_var indirect_return lifetime_capture_by lifetimebound lock_returned lockable locks_excluded "
+            "lto_visibility_public malloc_span maybe_unused min_vector_width minsize modular_format "
+            "no_address_safety_analysis no_dangling no_icf no_outline no_profile no_profile_instrument_function "
+            "no_randomize_layout no_sanitize_address no_sanitize_coverage no_sanitize_memory "
+            "no_sanitize_thread no_specializations no_speculative_load_hardening no_split_stack "
+            "no_stack_limit no_thread_safety_analysis nocf_check noconvergent nodebug noderef noduplicate noescape "
+            "noipa nomerge nonallocating nonblocking nonnull_if_nonzero nonstring noplt not_tail_called nouwtable "
+            "ns_consumed ns_consumes_self ns_returns_autoreleased ns_returns_not_retained ns_returns_retained "
+            "null_terminated_string_arg optimize optnone os_consumed os_consumes_this os_returns_not_retained "
+            "os_returns_retained os_returns_retained_on_non_zero os_returns_retained_on_zero ownership_holds "
+            "ownership_returns ownership_takes param_typestate pointer_with_type_tag preferred_name preferred_type "
+            "pt_guarded_by pt_guarded_var reentrant_capability reinitializes release_capability "
+            "release_generic_capability release_handle release_shared_capability require_constant_initialization "
+            "require_explicit_initialization requires_capability requires_shared_capability retain return_typestate "
+            "scoped_lockable set_typestate shared_capability shared_lock_function shared_locks_required "
+            "shared_trylock_function simd sized_by sized_by_or_null standalone_debug stdcall strict_flex_array "
+            "suppress tainted_args target_clones test_typestate thiscall try_acquire_capability "
+            "try_acquire_shared_capability type_tag_for_datatype type_visibility unavailable uninitialized "
+            "unlock_function unsafe_buffer_usage use_handle warn_if_not_aligned warn_unused warning "
+            "xray_always_instrument xray_log_args xray_never_instrument ";
+        return listed_word(names, a) || (!target_os_windows && (a == "gcc_struct" || a == "sysv_abi"));
+    }
     bool eval_condition() {
         ce_at = in[i - 1].loc();
         ce_check = strict_directives && !map_file(ce_at.line).starts_with("/usr/");

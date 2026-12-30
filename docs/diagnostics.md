@@ -50,6 +50,13 @@ Many warnings are on by default; `-Wall` adds more, `-Wextra` a few more, `-Weve
 - `unused-raii`: a lock or guard with no name, gone at the end of its statement.
 - `joinable-thread`, `bad-comparator` (`<=` in a sort), `int-division`, `infinite-recursion`, `self-assign`.
 
+`-Wattributes` (also on by default) names an attribute that FTLC ignores although it can change what the program does,
+such as `preserve_all`, or `no_sanitize` with `-fsanitize`, and one that it does not know. The usual attributes that
+only help the optimizer or a checker (`optimize`, `access`, `guarded_by`) give no warning, nor does `abi_tag`: FTLC
+links only what it compiles. Nor do those of the vendors `gsl`, `msvc`, `nv`, `omp` and `riscv`. As in GCC,
+`-Wno-attributes=vendor::name,other::` and `#pragma GCC diagnostic ignored_attributes "vendor::name"` turn it off for
+one attribute or for all of a vendor.
+
 `-Wall` adds `unreachable-code`, `duplicated-branches`, `implicit-fallthrough`, `missing-override`,
 `range-loop-copy` and more (`ftlc help warnings` lists them). `-Wperf` warns about slow code (a map searched twice,
 calls not inlined and why); `-Winclude` finds includes that are not needed or missing.

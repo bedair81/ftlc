@@ -1118,8 +1118,11 @@ Options parse_args(int argc, char** argv) {
             else if (l == "assembler-with-cpp") o.lang = Options::Lang::AsmCpp;
             else option_error("'-x %s': expected c, c++, assembler or assembler-with-cpp", l.c_str());
         } else if (a == "--emit-ir") o.emit_ir = true;
-        else if (a.starts_with("-I") && (a.size() > 2 || i + 1 < argc))
-            o.include_dirs.push_back(a.size() > 2 ? a.substr(2) : String(argv[++i]));
+        else if (a.starts_with("-I") && (a.size() > 2 || i + 1 < argc)) {
+            // As in GCC and Clang, -I does not turn a directory of the system headers into one of the program.
+            String d = a.size() > 2 ? a.substr(2) : String(argv[++i]), r = Ftl::real_path(d.c_str());
+            (r == "/usr/include" || r == "/usr/local/include" ? o.system_dirs : o.include_dirs).push_back(std::move(d));
+        }
         else if (a.starts_with("--embed-dir=") || a.starts_with("--embed-directory=")
                  || (a == "--embed-directory" && i + 1 < argc)) {
             String d = a.find('=') != String::npos ? a.substr(a.find('=') + 1) : String(argv[++i]);
@@ -1209,6 +1212,7 @@ Options parse_args(int argc, char** argv) {
         else if (a == "-Wno-unknown-warning-option" || a == "-Wno-unknown-warning" || a == "-Wunknown-warning-option"
                  || a == "-Wunknown-warning")
             unknown_warning_off = a[2] == 'n';
+        else if (a.starts_with("-Wno-attributes=")) Ftl::diag_ignore_attributes(StringView(a).substr(16));
         else if (a.starts_with("-Wno-")) Ftl::diag_set_warning(a.c_str() + 5, false);
         else if (a.starts_with("-W") && !Ftl::diag_set_warning(a.c_str() + 2, true) && a.size() > 2
                  && !Ftl::diag_warning_known(a.c_str() + 2)) {
@@ -1274,7 +1278,9 @@ Options parse_args(int argc, char** argv) {
         else o.inputs.push_back(argv[i]), o.input_langs.push_back(o.lang);
     }
     if (o.link.wrapv) Ftl::sanitize.checks &= ~(Ftl::SanSignedOverflow | Ftl::SanShiftBase);
-    else if (trapv) Ftl::sanitize.checks |= Ftl::SanSignedOverflow, Ftl::sanitize.abort |= Ftl::SanSignedOverflow;
+    Ftl::sanitize.asked = Ftl::sanitize.checks != 0;
+    if (trapv && !o.link.wrapv)
+        Ftl::sanitize.checks |= Ftl::SanSignedOverflow, Ftl::sanitize.abort |= Ftl::SanSignedOverflow;
     if (o.link.hardened && !ssp_given) o.link.ssp_strong = true;
     if (!pic_option.empty() && !o.link.pie && !Ftl::target_os_macos)
         note_no_effect(pic_option + (Ftl::target_can_pie ? " only defines its macros: -pie makes a position-independent executable"
@@ -2153,7 +2159,8 @@ String serialize_unit(const Unit& u) {
         if (u.link.*f.flag != LinkFlags{}.*f.flag) put_field(out, f.key, u.link.*f.flag != f.inverted ? "1" : "0");
     if (Ftl::sanitize.checks)
         put_field(out, "san", std::to_string(Ftl::sanitize.checks) + " " + std::to_string(Ftl::sanitize.abort) + " "
-                                  + (Ftl::sanitize.trap ? "1" : "0") + (Ftl::sanitize.cxx20_shift ? "1" : "0"));
+                                  + (Ftl::sanitize.trap ? "1" : "0") + (Ftl::sanitize.cxx20_shift ? "1" : "0")
+                                  + (Ftl::sanitize.asked ? "1" : "0"));
     for (const String& d : u.include_dirs) put_field(out, "incdir", d);
     for (const String& d : embed_dirs) put_field(out, "embeddir", d);
     put_field(out, "mode", std::to_string(u.c_stdc_version) + " " + (u.c_before_c23 ? "1" : "0") + (u.gnu89_inline ? "1" : "0")
@@ -2196,6 +2203,7 @@ bool deserialize_unit(StringView in, Unit& u) {
             Ftl::sanitize.checks |= u32(std::strtoul(v.c_str(), &end, 10));
             Ftl::sanitize.abort |= u32(std::strtoul(end, &end, 10));
             if (*end == ' ' && end[1]) Ftl::sanitize.trap |= end[1] == '1', Ftl::sanitize.cxx20_shift |= end[2] == '1';
+            Ftl::sanitize.asked |= std::strlen(end) > 3 && end[3] == '1';  // not in the objects of an older FTLC
         }
         else if (key == "incdir") u.include_dirs.push_back(std::move(v));
         else if (key == "embeddir") {

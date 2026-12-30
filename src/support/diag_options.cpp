@@ -110,7 +110,7 @@ constexpr Pair<StringView, StringView> warn_aliases[] = {
     {"return-stack-address", "return-local-addr"}, {"sizeof-array-argument", "sizeof-pointer"},
     {"sizeof-pointer-div", "sizeof-pointer"}, {"range-loop-construct", "range-loop-copy"},
     {"suggest-override", "missing-override"}, {"inconsistent-missing-override", "missing-override"},
-    {"fnptr-cast", "function-pointer-cast"}};
+    {"unknown-attributes", "attributes"}, {"fnptr-cast", "function-pointer-cast"}};
 constexpr usize former_names = 1;
 constexpr Pair<StringView, StringView> pragma_aliases[] = {
     {"unused-but-set-variable", "unused-variable"}, {"unused-but-set-parameter", "unused-parameter"},
@@ -137,6 +137,22 @@ static void pragma_warns(StringView name, Vec<u8>& out) {
 }
 
 namespace {
+u16 pragma_name_key(StringView name) {
+    Vec<String>& names = diag_state().pragma_names;
+    usize k = 0;
+    while (k < names.size() && names[k] != name) ++k;
+    if (k == names.size()) names.push_back(String(name));
+    return u16(warn_count + k);
+}
+// Calls `f` with each `vendor::name` or `vendor::` of a list.
+void each_attribute(StringView list, auto&& f) {
+    for (usize e, k = 0; k < list.size(); k = e + 1) {
+        e = min(list.find_first_of(",\"", k), list.size());
+        StringView a = list.substr(k, e - k);
+        if (usize c = a.find("::"); c != StringView::npos)
+            f(String(attr_plain_name(a.substr(0, c))) + "::" + String(attr_plain_name(a.substr(c + 2))));
+    }
+}
 void pragma_ops(SrcLoc at, StringView text) {
     DiagState& d = diag_state();
     auto word = [&](StringView w) {
@@ -150,6 +166,11 @@ void pragma_ops(SrcLoc at, StringView text) {
     if (!word("diagnostic")) return;
     if (word("push")) return d.pragmas.push_back({at, PragmaPush, PragmaNone, 0});
     if (word("pop")) return d.pragmas.push_back({at, PragmaPop, PragmaNone, 0});
+    if (word("ignored_attributes")) {
+        return each_attribute(text.substr(min(text.find('"'), text.size())), [&](const String& a) {
+            d.pragmas.push_back({at, PragmaIgnoreAttribute, PragmaIgnored, pragma_name_key(a)});
+        });
+    }
     u8 level = word("ignored") ? PragmaIgnored
         : word("warning")      ? PragmaWarning
         : word("error")        ? PragmaError
@@ -167,12 +188,7 @@ void pragma_ops(SrcLoc at, StringView text) {
         d.pragmas.push_back({at, PragmaSet, level, w});
         if (level > PragmaIgnored) d.pragma_enables[w] = true;
     }
-    if (ws.empty()) {
-        usize k = 0;
-        while (k < d.pragma_names.size() && d.pragma_names[k] != name) ++k;
-        if (k == d.pragma_names.size()) d.pragma_names.push_back(String(name));
-        d.pragmas.push_back({at, PragmaSet, level, u16(warn_count + k)});
-    }
+    if (ws.empty()) d.pragmas.push_back({at, PragmaSet, level, pragma_name_key(name)});
 }
 }
 void diag_pragma(SrcLoc at, StringView text, u32 rank) {
@@ -212,6 +228,7 @@ u8 pragma_level(usize key, SrcLoc loc) {
             if (!stack.empty()) cur = stack.back(), stack.pop_back();
             else cur = PragmaNone;
         } else if (p.w == key) {
+            if (p.op == PragmaIgnoreAttribute) return p.level;  // as in GCC, pop does not end ignored_attributes
             cur = p.level;
         }
     }
@@ -229,6 +246,16 @@ u8 pragma_level(const char* flag, SrcLoc loc) {
 }
 }
 bool diag_pragma_ignores(Warn w, SrcLoc loc) { return pragma_level(w, loc) == PragmaIgnored; }
+void diag_ignore_attributes(StringView list) {
+    each_attribute(list, [](const String& a) { diag_state().ignored_attributes += a + ","; });
+}
+bool diag_ignores_attribute(StringView vendor, StringView name, SrcLoc loc) {
+    auto listed = [&](const String& a) {
+        return pragma_level(a.c_str(), loc) || diag_state().ignored_attributes.contains("," + a + ",");
+    };
+    String all = String(vendor) + "::";
+    return listed(all) || listed(all + String(name));
+}
 bool diag_pragma_errors(Warn w, SrcLoc loc) { return pragma_level(w, loc) == PragmaError; }
 static void set_on(int i, bool on) { diag_state().enabled[i] = diag_state().asked[i] = on; }
 static usize leveled(StringView n) {

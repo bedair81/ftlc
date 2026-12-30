@@ -102,9 +102,6 @@ inline bool opens(Tok t) { return t == Tok::LParen || t == Tok::LBrace || t == T
 inline bool closes(Tok t) { return t == Tok::RParen || t == Tok::RBrace || t == Tok::RBrack; }
 inline int nesting(Tok t) { return int{opens(t)} - int{closes(t)}; }
 inline int angle_nesting(Tok t) { return t == Tok::Lt ? 1 : t == Tok::Gt ? -1 : t == Tok::Shr ? -2 : 0; }
-inline StringView attr_plain_name(StringView m) {
-    return m.size() > 4 && m.starts_with("__") && m.ends_with("__") ? m.substr(2, m.size() - 4) : m;
-}
 inline bool is_target_pragma(StringView w) {
     return w == "target" || w == "push_options" || w == "pop_options" || w == "reset_options";
 }

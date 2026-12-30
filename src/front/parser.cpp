@@ -619,6 +619,25 @@ static bool attribute_applies(StringView ns, StringView a, bool cxx) {
     return (ns == "clang" || ns == "_Clang") && std::ranges::contains(clang, a);
 }
 
+static bool handled_attribute(StringView ns, StringView a, bool cxx) {
+    static constexpr StringView standard[] = {"indeterminate", "reproducible", "unsequenced"};
+    if (std::ranges::contains(standard, a)) return true;
+    if (ns.empty()) return attribute_applies(ns, a, cxx);
+    if (std::ranges::contains(host_name_attrs, a)) return target_has_host_names;
+    if (a == "no_sanitize" || a == "no_sanitize_undefined" || a == "disable_sanitizer_instrumentation")
+        return !sanitize.asked;
+    return a == "musttail" || Preprocessor::harmless_attribute(a)
+        || (ns == "gnu" ? a == "ms_abi" || Preprocessor::known_gnu_attribute(a) : attribute_applies(ns, a, cxx));
+}
+static void check_attribute(const Token& at, StringView ns, StringView a, bool cxx) {
+    ns = attr_plain_name(ns);
+    if (!warn_on(Warn::Attributes) || !(ns.empty() || ns == "gnu" || ns == "clang" || ns == "_Clang")
+        || handled_attribute(ns, a, cxx) || diag_ignores_attribute(ns, a, at.loc()))
+        return;
+    if (at.sym == S___attribute__) a = "_Noreturn";  // [[gnu::noreturn]] after <stdnoreturn.h>
+    warning(Warn::Attributes, at.loc(), "FTLC does not support the attribute '{}': ignored", String(a));
+}
+
 static void drop_foreign_attributes(Vec<Token>& t, usize from, usize to, bool cxx) {
     u32 all = using_namespace(t, from, to);
     auto drop = [&](usize a, usize b) {
@@ -628,6 +647,12 @@ static void drop_foreign_attributes(Vec<Token>& t, usize from, usize to, bool cx
     for (usize k = from, e; k < to; k = e + 1) {
         e = k;
         for (int d = 0; e < to && !(d == 0 && t[e].kind == Tok::Comma); ++e) d += nesting(t[e].kind);
+        // C's _Noreturn is a macro for `__attribute__((noreturn))`: keep only the name.
+        if (e - k == 6 && t[k].kind == Tok::Ident && t[k].sym == S___attribute__) {
+            usize name = k + 3;
+            drop(k, name), drop(name + 1, e);
+            k = name, e = name + 1;
+        }
         bool scoped = !all && k + 2 < e && t[k].kind == Tok::Ident && t[k + 1].kind == Tok::ColonColon;
         u32 ns = scoped ? t[k].sym : all;
         usize n = scoped ? k + 2 : k;
@@ -635,7 +660,9 @@ static void drop_foreign_attributes(Vec<Token>& t, usize from, usize to, bool cx
             && (n + 1 == e || t[n + 1].kind == Tok::LParen);
         StringView full = named && t[n].kind == Tok::Ident ? interner().name(t[n].sym) : "";
         StringView a = !named ? "" : t[n].kind == Tok::KwConst ? "const" : attr_plain_name(full);
-        bool ours = named && attribute_applies(ns ? interner().name(ns) : "", a, cxx);
+        StringView space = ns ? interner().name(ns) : "";
+        bool ours = named && attribute_applies(space, a, cxx);
+        if (!a.empty()) check_attribute(t[n], space, a, cxx);
         if (ours && a.size() != full.size() && t[n].kind == Tok::Ident) t[n].sym = interner().intern(a);
         drop(k, ours ? n : e);
     }
@@ -1099,8 +1126,9 @@ static void strip_attributes(LexResult& lx, usize from, bool cxx) {
                         check_init_priority(t[i + 2]);
                         init_prio = u32(t[i + 2].ival);
                     }
-                    fattrs |= fn_attr_bit(a);
-                    if (is_noreturn_attr(a)) fattrs |= FnAttr::NoReturn;
+                    if (u16 bit = fn_attr_bit(a)) fattrs |= bit;
+                    else if (is_noreturn_attr(a)) fattrs |= FnAttr::NoReturn;
+                    else check_attribute(t[i], "gnu", a, cxx);
                     if (a == "format" && i + 6 < t.size() && t[i + 1].kind == Tok::LParen
                         && t[i + 2].kind == Tok::Ident && t[i + 4].kind == Tok::IntLit
                         && t[i + 6].kind == Tok::IntLit) {
@@ -1294,7 +1322,7 @@ static void strip_attributes(LexResult& lx, usize from, bool cxx) {
                 if (!rest) i += flush_kept(i, false);
                 continue;
             }
-            if (j + 1 < t.size() && cxx && warn_on(Warn::Attributes)) unknown_attribute_namespaces(t, i + 2, j);
+            if (j + 1 < t.size() && warn_on(Warn::Attributes)) unknown_attribute_namespaces(t, i + 2, j);
             if (j + 1 < t.size()) {
                 if (Token& c = t[i + 2]; c.kind == Tok::Ident && t[i + 3 + (t[i + 3].kind == Tok::Ident)].kind == Tok::Colon)
                     if (StringView a = attr_plain_name(interner().name(c.sym)); c.sym == S_pre || c.sym == S_post || a == "assert")
