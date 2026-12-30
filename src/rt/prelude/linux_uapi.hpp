@@ -707,3 +707,193 @@ struct msqid64_ds {
   __kernel_pid_t msg_lspid, msg_lrpid;
   unsigned long __unused4, __unused5;
 };
+
+//@section-cr linux/msdos_fs.h
+struct __fat_dirent { long d_ino; __kernel_off_t d_off; unsigned short d_reclen; char d_name[256]; };
+struct fat_boot_sector {
+  __u8 ignored[3], system_id[8], sector_size[2], sec_per_clus;
+  __le16 reserved;
+  __u8 fats, dir_entries[2], sectors[2], media;
+  __le16 fat_length, secs_track, heads;
+  __le32 hidden, total_sect;
+  union {
+    struct { __u8 drive_number, state, signature, vol_id[4], vol_label[11], fs_type[8]; } fat16;
+    struct {
+      __le32 length;
+      __le16 flags;
+      __u8 version[2];
+      __le32 root_cluster;
+      __le16 info_sector, backup_boot, reserved2[6];
+      __u8 drive_number, state, signature, vol_id[4], vol_label[11], fs_type[8];
+    } fat32;
+  };
+};
+struct fat_boot_fsinfo {
+  __le32 signature1, reserved1[120], signature2, free_clusters, next_cluster, reserved2[4];
+};
+struct msdos_dir_entry {
+  __u8 name[11], attr, lcase, ctime_cs;
+  __le16 ctime, cdate, adate, starthi, time, date, start;
+  __le32 size;
+};
+struct msdos_dir_slot {
+  __u8 id, name0_4[10], attr, reserved, alias_checksum, name5_10[12];
+  __le16 start;
+  __u8 name11_12[4];
+};
+
+//@section-cr linux/wireless.h
+struct iw_param { __s32 value; __u8 fixed, disabled; __u16 flags; };
+struct iw_point { void* pointer; __u16 length, flags; };
+struct iw_freq { __s32 m; __s16 e; __u8 i, flags; };
+struct iw_quality { __u8 qual, level, noise, updated; };
+struct iw_discarded { __u32 nwid, code, fragment, retries, misc; };
+struct iw_missed { __u32 beacon; };
+struct iw_thrspy { struct sockaddr addr; struct iw_quality qual, low, high; };
+struct iw_scan_req {
+  __u8 scan_type, essid_len, num_channels, flags;
+  struct sockaddr bssid;
+  __u8 essid[32];
+  __u32 min_channel_time, max_channel_time;
+  struct iw_freq channel_list[32];
+};
+struct iw_encode_ext {
+  __u32 ext_flags;
+  __u8 tx_seq[8], rx_seq[8];
+  struct sockaddr addr;
+  __u16 alg, key_len;
+  __u8 key[];
+};
+struct iw_mlme { __u16 cmd, reason_code; struct sockaddr addr; };
+struct iw_pmksa { __u32 cmd; struct sockaddr bssid; __u8 pmkid[16]; };
+struct iw_michaelmicfailure { __u32 flags; struct sockaddr src_addr; __u8 tsc[8]; };
+struct iw_pmkid_cand { __u32 flags, index; struct sockaddr bssid; };
+struct iw_statistics {
+  __u16 status;
+  struct iw_quality qual;
+  struct iw_discarded discard;
+  struct iw_missed miss;
+};
+union iwreq_data {
+  char name[16];
+  struct iw_point essid;
+  struct iw_param nwid;
+  struct iw_freq freq;
+  struct iw_param sens, bitrate, txpower, rts, frag;
+  __u32 mode;
+  struct iw_param retry;
+  struct iw_point encoding;
+  struct iw_param power;
+  struct iw_quality qual;
+  struct sockaddr ap_addr, addr;
+  struct iw_param param;
+  struct iw_point data;
+};
+struct iwreq {
+  union { char ifr_name[16]; union { char ifrn_name[16]; } ifr_ifrn; };
+  union iwreq_data u;
+};
+struct iw_range {
+  __u32 throughput, min_nwid, max_nwid;
+  __u16 old_num_channels;
+  __u8 old_num_frequency, scan_capa;
+  __u32 event_capa[6];
+  __s32 sensitivity;
+  struct iw_quality max_qual, avg_qual;
+  __u8 num_bitrates;
+  __s32 bitrate[32], min_rts, max_rts, min_frag, max_frag, min_pmp, max_pmp, min_pmt, max_pmt;
+  __u16 pmp_flags, pmt_flags, pm_capa, encoding_size[8];
+  __u8 num_encoding_sizes, max_encoding_tokens, encoding_login_index;
+  __u16 txpower_capa;
+  __u8 num_txpower;
+  __s32 txpower[8];
+  __u8 we_version_compiled, we_version_source;
+  __u16 retry_capa, retry_flags, r_time_flags;
+  __s32 min_retry, max_retry, min_r_time, max_r_time;
+  __u16 num_channels;
+  __u8 num_frequency;
+  struct iw_freq freq[32];
+  __u32 enc_capa;
+};
+struct iw_priv_args { __u32 cmd; __u16 set_args, get_args; char name[16]; };
+struct iw_event { __u16 len, cmd; union iwreq_data u; };
+
+//@section-cr linux/usbdevice_fs.h
+struct usbdevfs_ctrltransfer {
+  __u8 bRequestType, bRequest;
+  __u16 wValue, wIndex, wLength;
+  __u32 timeout;
+  void* data;
+};
+struct usbdevfs_bulktransfer { unsigned ep, len, timeout; void* data; };
+struct usbdevfs_setinterface { unsigned interface, altsetting; };
+struct usbdevfs_disconnectsignal { unsigned signr; void* context; };
+struct usbdevfs_getdriver { unsigned interface; char driver[256]; };
+struct usbdevfs_connectinfo { unsigned devnum; unsigned char slow; };
+struct usbdevfs_conninfo_ex { __u32 size, busnum, devnum, speed; __u8 num_ports, ports[7]; };
+struct usbdevfs_iso_packet_desc { unsigned length, actual_length, status; };
+struct usbdevfs_urb {
+  unsigned char type, endpoint;
+  int status;
+  unsigned flags;
+  void* buffer;
+  int buffer_length, actual_length, start_frame;
+  union { int number_of_packets; unsigned stream_id; };
+  int error_count;
+  unsigned signr;
+  void* usercontext;
+  struct usbdevfs_iso_packet_desc iso_frame_desc[];
+};
+struct usbdevfs_ioctl { int ifno, ioctl_code; void* data; };
+struct usbdevfs_hub_portinfo { char nports, port[127]; };
+struct usbdevfs_disconnect_claim { unsigned interface, flags; char driver[256]; };
+struct usbdevfs_streams { unsigned num_streams, num_eps; unsigned char eps[]; };
+
+//@section-cr linux/blktrace_api.h
+enum blktrace_cat {
+  BLK_TC_READ = 1, BLK_TC_WRITE, BLK_TC_FLUSH = 4, BLK_TC_SYNC = 8, BLK_TC_SYNCIO = 8, BLK_TC_QUEUE = 16,
+  BLK_TC_REQUEUE = 32, BLK_TC_ISSUE = 64, BLK_TC_COMPLETE = 128, BLK_TC_FS = 256, BLK_TC_PC = 512,
+  BLK_TC_NOTIFY = 1024, BLK_TC_AHEAD = 2048, BLK_TC_META = 0x1000, BLK_TC_DISCARD = 0x2000, BLK_TC_DRV_DATA = 0x4000,
+  BLK_TC_FUA = 0x8000, BLK_TC_END_V1 = 0x8000, BLK_TC_ZONE_APPEND = 0x10000, BLK_TC_ZONE_RESET = 0x20000,
+  BLK_TC_ZONE_RESET_ALL = 0x40000, BLK_TC_ZONE_FINISH = 0x80000, BLK_TC_ZONE_OPEN = 0x100000,
+  BLK_TC_ZONE_CLOSE = 0x200000, BLK_TC_WRITE_ZEROES = 0x400000, BLK_TC_END_V2 = 0x400000
+};
+enum blktrace_act {
+  __BLK_TA_QUEUE = 1, __BLK_TA_BACKMERGE, __BLK_TA_FRONTMERGE, __BLK_TA_GETRQ, __BLK_TA_SLEEPRQ, __BLK_TA_REQUEUE,
+  __BLK_TA_ISSUE, __BLK_TA_COMPLETE, __BLK_TA_PLUG, __BLK_TA_UNPLUG_IO, __BLK_TA_UNPLUG_TIMER, __BLK_TA_INSERT,
+  __BLK_TA_SPLIT, __BLK_TA_BOUNCE, __BLK_TA_REMAP, __BLK_TA_ABORT, __BLK_TA_DRV_DATA, __BLK_TA_ZONE_PLUG,
+  __BLK_TA_ZONE_UNPLUG, __BLK_TA_CGROUP = 256
+};
+enum blktrace_notify { __BLK_TN_PROCESS, __BLK_TN_TIMESTAMP, __BLK_TN_MESSAGE, __BLK_TN_CGROUP = 256 };
+struct blk_io_trace {
+  __u32 magic, sequence;
+  __u64 time, sector;
+  __u32 bytes, action, pid, device, cpu;
+  __u16 error, pdu_len;
+};
+struct blk_io_trace2 {
+  __u32 magic, sequence;
+  __u64 time, sector;
+  __u32 bytes, pid;
+  __u64 action;
+  __u32 device, cpu;
+  __u16 error, pdu_len;
+  __u8 pad[12];
+};
+struct blk_io_trace_remap { __be32 device_from, device_to; __be64 sector_from; };
+enum { Blktrace_setup = 1, Blktrace_running, Blktrace_stopped };
+struct blk_user_trace_setup {
+  char name[32];
+  __u16 act_mask;
+  __u32 buf_size, buf_nr;
+  __u64 start_lba, end_lba;
+  __u32 pid;
+};
+struct blk_user_trace_setup2 {
+  char name[64];
+  __u64 act_mask;
+  __u32 buf_size, buf_nr;
+  __u64 start_lba, end_lba;
+  __u32 pid, flags;
+  __u64 reserved[11];
+};

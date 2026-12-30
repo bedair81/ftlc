@@ -66,6 +66,48 @@ static constexpr struct { const char *header, *text, *fn; } kernel_header_macros
         "0xffffff))\n"
         "SNDRV_CTL_NAME_IEC958(expl, direction, what) \"IEC958 \" expl SNDRV_CTL_NAME_##direction "
         "SNDRV_CTL_NAME_IEC958_##what\n"},
+    {"linux/wireless.h",
+        "",
+        "IW_IOCTL_IDX(cmd) ((cmd) - 0x8B00)\nIW_IS_SET(cmd) (!((cmd) & 0x1))\nIW_IS_GET(cmd) ((cmd) & 0x1)\n"
+        "IW_EVENT_IDX(cmd) ((cmd) - 0x8C00)\n"
+        "IW_EVENT_CAPA_BASE(cmd) ((cmd) >= 0x8BE0 ? (cmd) - 0x8BE0 + 0x60 : (cmd) - 0x8B00)\n"
+        "IW_EVENT_CAPA_INDEX(cmd) (IW_EVENT_CAPA_BASE(cmd) >> 5)\n"
+        "IW_EVENT_CAPA_MASK(cmd) (1 << (IW_EVENT_CAPA_BASE(cmd) & 0x1F))\n"
+        "IW_EVENT_CAPA_SET(event_capa, cmd) (event_capa[IW_EVENT_CAPA_INDEX(cmd)] |= IW_EVENT_CAPA_MASK(cmd))\n"
+        "IW_EVENT_CAPA_SET_KERNEL(event_capa) {event_capa[0] |= IW_EVENT_CAPA_K_0; event_capa[1] |= "
+        "IW_EVENT_CAPA_K_1; }\nIW_HANDLER(id, func) [IW_IOCTL_IDX(id)] = func\n"},
+    {"linux/msdos_fs.h",
+        "MSDOS_DOT \".          \"\nMSDOS_DOTDOT \"..         \"\n",
+        // The program itself defines le16_to_cpu and the like, as with the kernel's own header.
+        "IS_FREE(n) (!*(n) || *(n) == 0xe5)\nCF_LE_W(v) le16_to_cpu(v)\nCF_LE_L(v) le32_to_cpu(v)\n"
+        "CT_LE_W(v) cpu_to_le16(v)\nCT_LE_L(v) cpu_to_le32(v)\n"
+        "IS_FSINFO(x) (le32_to_cpu((x)->signature1) == FAT_FSINFO_SIG1 && le32_to_cpu((x)->signature2) == "
+        "FAT_FSINFO_SIG2)\n"},
+    {"linux/blktrace_api.h",
+        // The program itself defines u64, as with the kernel's own header.
+        "BLK_TA_QUEUE (__BLK_TA_QUEUE | BLK_TC_ACT(BLK_TC_QUEUE))\n"
+        "BLK_TA_BACKMERGE (__BLK_TA_BACKMERGE | BLK_TC_ACT(BLK_TC_QUEUE))\n"
+        "BLK_TA_FRONTMERGE (__BLK_TA_FRONTMERGE | BLK_TC_ACT(BLK_TC_QUEUE))\n"
+        "BLK_TA_GETRQ (__BLK_TA_GETRQ | BLK_TC_ACT(BLK_TC_QUEUE))\n"
+        "BLK_TA_SLEEPRQ (__BLK_TA_SLEEPRQ | BLK_TC_ACT(BLK_TC_QUEUE))\n"
+        "BLK_TA_REQUEUE (__BLK_TA_REQUEUE | BLK_TC_ACT(BLK_TC_REQUEUE))\n"
+        "BLK_TA_ISSUE (__BLK_TA_ISSUE | BLK_TC_ACT(BLK_TC_ISSUE))\n"
+        "BLK_TA_COMPLETE (__BLK_TA_COMPLETE | BLK_TC_ACT(BLK_TC_COMPLETE))\n"
+        "BLK_TA_PLUG (__BLK_TA_PLUG | BLK_TC_ACT(BLK_TC_QUEUE))\n"
+        "BLK_TA_UNPLUG_IO (__BLK_TA_UNPLUG_IO | BLK_TC_ACT(BLK_TC_QUEUE))\n"
+        "BLK_TA_UNPLUG_TIMER (__BLK_TA_UNPLUG_TIMER | BLK_TC_ACT(BLK_TC_QUEUE))\n"
+        "BLK_TA_INSERT (__BLK_TA_INSERT | BLK_TC_ACT(BLK_TC_QUEUE))\n"
+        "BLK_TA_REMAP (__BLK_TA_REMAP | BLK_TC_ACT(BLK_TC_QUEUE))\n"
+        "BLK_TA_ABORT (__BLK_TA_ABORT | BLK_TC_ACT(BLK_TC_QUEUE))\n"
+        "BLK_TA_SPLIT (__BLK_TA_SPLIT)\nBLK_TA_BOUNCE (__BLK_TA_BOUNCE)\n"
+        "BLK_TA_DRV_DATA (__BLK_TA_DRV_DATA | BLK_TC_ACT(BLK_TC_DRV_DATA))\n"
+        "BLK_TA_ZONE_APPEND (__BLK_TA_COMPLETE | BLK_TC_ACT(BLK_TC_ZONE_APPEND))\n"
+        "BLK_TA_ZONE_PLUG (__BLK_TA_ZONE_PLUG | BLK_TC_ACT(BLK_TC_QUEUE))\n"
+        "BLK_TA_ZONE_UNPLUG (__BLK_TA_ZONE_UNPLUG | BLK_TC_ACT(BLK_TC_QUEUE))\n"
+        "BLK_TN_PROCESS (__BLK_TN_PROCESS | BLK_TC_ACT(BLK_TC_NOTIFY))\n"
+        "BLK_TN_TIMESTAMP (__BLK_TN_TIMESTAMP | BLK_TC_ACT(BLK_TC_NOTIFY))\n"
+        "BLK_TN_MESSAGE (__BLK_TN_MESSAGE | BLK_TC_ACT(BLK_TC_NOTIFY))\n",
+        "BLK_TC_ACT(act) ((u64)(act) << BLK_TC_SHIFT)\n"},
 };
 #endif
 
