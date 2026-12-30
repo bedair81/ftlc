@@ -1958,6 +1958,12 @@ Type* Parser::enum_spec(StructDef* owner) {
         type_lookup_ = true;
         Type* prior = qual ? qual : typedef_named(name);
         type_lookup_ = false;
+        const bool shared = !owner && declares_for_readers();
+        if (shared && !qual && !(prior && prior->is_enum) && name < table_.size())
+            for (const Entry& e : table_[name])  // of a header that this unit does not read
+                if (Type* t = e.kind == EntryKind::Type && !e.value && !e.rt ? static_cast<Type*>(e.p) : nullptr;
+                    t && t->is_enum && e.ns == cur_ns_)
+                    prior = t;
         if (const EnumDef* pd = prior ? enum_def(prior) : nullptr; prior && (!pd || pd->key.empty()))
             prior = nullptr;
         else if (prior && (is(Tok::LBrace) || (!qual && (scoped || fixed) && is(Tok::Semi)))) {
@@ -2015,6 +2021,8 @@ Type* Parser::enum_spec(StructDef* owner) {
         }
         if (EnumDef& d = enums_[enum_ty]; (scoped || fixed) && enum_ty->is_enum)
             d.scoped |= scoped, d.user_scoped |= scoped && !in_runtime(), d.fixed = true;
+        if (shared && enum_ty->is_enum)
+            tu_view_decls_[enum_ty].push_back({static_cast<u32>(tu_count_), read_of_line(name_at.line)});
         if (tkey && enum_ty->is_enum) tu_enums_.push_back({tkey, enum_ty, is(Tok::LBrace) ? enum_at : SIZE_MAX});
     } else if (cxx()) {
         if (!owner && depth() == 0 && class_body_depth_ == 0 && is(Tok::LBrace) && peek(1).kind == Tok::Ident) {
@@ -4773,7 +4781,7 @@ void Parser::using_declaration() {
     }
     auto bring = [&](u32 sym, const Entry& copy, SrcLoc at) {
         Override b(bringing_, true);
-        declare(sym, copy.kind, copy.p, copy.value, peek().loc());
+        declare(sym, copy.kind, copy.p, names_type(&copy) ? alias_view(at) : copy.value, at);
         if (tu_main_lines_ && depth() == 0 && class_body_depth_ == 0 && (copy.kind == EntryKind::Func || copy.kind == EntryKind::Var))
             unit_edit(UnitEdit::Entry, sym, copy.p, cur_ns_, at);
     };
@@ -4810,7 +4818,7 @@ void Parser::using_declaration() {
             return;
         }
         if (own && own != e && own->kind == copy.kind && own->p == copy.p && own->ns == cur_ns_ && own->depth == depth()
-            && depth() == 0 && class_body_depth_ == 0)
+            && depth() == 0 && class_body_depth_ == 0 && !(names_type(&copy) && declares_for_readers()))
             return unit_shared(copy.p, sym_loc);
         if (copy.kind == EntryKind::Func && !in_runtime() && !cur_class_ && !static_cast<Func*>(copy.p)->cls)
             used_decl_funcs_.insert(static_cast<Func*>(copy.p));
@@ -5947,7 +5955,7 @@ void Parser::top_level() {
             Type* t = alias_type();
             decl_types_lazy_ = false;
             expect(Tok::Semi);
-            declare(name, EntryKind::Type, t, 0, loc);
+            declare(name, EntryKind::Type, t, alias_view(loc), loc);
             return;
         }
         if (cxx() && accept(Tok::KwEnum)) {
@@ -6586,7 +6594,8 @@ void Parser::top_level() {
                 else if (n == "char32_t") ty = char32_type;
                 else if (n == "wchar_t") ty = wchar_type;
             }
-            declare(name, EntryKind::Type, typedef_type(ty), c_decl_const_ ? Entry::c_const_typedef : 0, dloc);
+            i64 value = c_decl_const_ ? Entry::c_const_typedef : alias_view(dloc);
+            declare(name, EntryKind::Type, typedef_type(ty), value, dloc);
         } else if (ty->kind == TypeKind::Func) {
             bool cv = ty->fn_const || (cxx() && last_vol_qual_);
             if ((cv || ty->mref) && !in_runtime())

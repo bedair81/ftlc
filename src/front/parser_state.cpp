@@ -629,7 +629,7 @@ const Entry* Parser::lookup_in_ns(u32 ns, u32 sym, bool via_using, NsSeen* seen)
     const Entry *unnamed = nullptr, *unread = nullptr;
     for (usize i = st.size(); i-- > 0;) {
         if (st[i].depth != 0 || type_lookup_hides(st[i])) continue;
-        if (view_filter_ && st[i].kind == EntryKind::Type && !st[i].rt && view_hides(st[i].p)) [[unlikely]]
+        if (type_hidden(st[i])) [[unlikely]]
             continue;
         if (st[i].member
             && (st[i].kind != EntryKind::Type || !static_cast<Type*>(st[i].p)->is_struct()
@@ -719,7 +719,7 @@ const Entry* Parser::lookup_ns(const Vec<Entry>& st, u32 sym, bool* local, const
             if (x.depth < floor_) continue;
             return &x;
         }
-        if (view_filter_ && !x.rt && (x.kind == EntryKind::Type || class_template_entry(x)) && view_hides(x.p)) [[unlikely]]
+        if (type_hidden(x)) [[unlikely]]
             continue;
         if (view_filter_ && !x.rt && x.kind == EntryKind::Namespace && ns_view_hides(u64(x.value))) [[unlikely]]
             continue;
@@ -745,7 +745,7 @@ const Entry* Parser::lookup_ns(const Vec<Entry>& st, u32 sym, bool* local, const
     if (view_filter_ && !skip && best && st.size() > 1 && (best->kind == EntryKind::Func || best->kind == EntryKind::Template)
         && fn_name_hidden(sym, *best)) [[unlikely]] {
         for (const Entry& x : st)
-            if (x.kind == EntryKind::Type && x.depth == 0 && x.ns == best->ns && !x.rt && !view_hides(x.p)) return &x;
+            if (x.kind == EntryKind::Type && x.depth == 0 && x.ns == best->ns && !x.rt && !type_hidden(x)) return &x;
         if (const Entry* other = lookup_ns(st, sym, nullptr, best); other && (fn_ || best->ns != cur_ns_ || other->ns == cur_ns_))
             return other;
     }
@@ -1030,8 +1030,7 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
         && stack.back().kind != EntryKind::Func && !shadows_runtime && kind != EntryKind::Namespace
         && (cxx() || stack.back().kind != EntryKind::Namespace)
         && (depth() > 0 || stack.back().ns == cur_ns_)
-        && !(view_filter_ && !stack.back().rt && (stack.back().kind == EntryKind::Type || class_template_entry(stack.back()))
-             && view_hides(stack.back().p))
+        && !type_hidden(stack.back())
         && !(
             (kind == EntryKind::Type || kind == EntryKind::Template || kind == EntryKind::EnumConst)
             && stack.back().kind == kind
@@ -1171,7 +1170,7 @@ const Entry* Parser::lookup_here(u32 sym) const {
     const Entry* best = nullptr;
     int best_rank = 1 << 30;
     for (const Entry& x : table_[sym]) {
-        if (x.depth != 0 || x.member || type_lookup_hides(x) || (x.seq > at && !x.rt)) continue;
+        if (x.depth != 0 || x.member || type_lookup_hides(x) || (x.seq > at && !x.rt) || type_hidden(x)) continue;
         if (!x.rt && ns_effective(x.ns) == ns_effective(e->ns)) return nullptr;
         int r = x.rt && !ns_effective(x.ns) ? lib_rank(sym) : ns_rank(x.ns);
         if (r >= 0 && r <= best_rank) best = &x, best_rank = r;
@@ -1403,6 +1402,8 @@ const Entry* Parser::lookup_ns_memo(const Vec<Entry>& st, u32 sym) const {
 const Entry* Parser::lookup_global_entry(const Vec<Entry>& st) const {
     for (usize i = st.size(); i-- > 0;) {
         if ((st[i].depth != 0 && st[i].depth < floor_) || type_lookup_hides(st[i])) continue;
+        if (st[i].depth == 0 && type_hidden(st[i])) [[unlikely]]
+            continue;
         if (st[i].depth == 0 && !st[i].rt && in_runtime()) {
             for (usize j = i; j-- > 0;)
                 if (st[j].depth == 0 && st[j].rt) return &st[j];

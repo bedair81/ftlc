@@ -1599,6 +1599,10 @@ bool Parser::fn_view_hides(Func* f) {
     v.push_back({static_cast<u32>(tu_count_), 0});
     return false;
 }
+bool Parser::reads_decl(usize unit, Pair<u32, u32> at, bool exact) const {
+    return at.first == unit || (at.second && reads_have((*parse_setup.unit_reads)[unit], at.second)
+                                && (unit != tu_count_ || read_reached(at.second, exact)));
+}
 bool Parser::view_hides(const void* p, bool enums, bool exact) const {
     if (foreign_pos() || class_inst_depth_ || (fn_ && fn_->inst_depth) || in_runtime() || !cxx()
         || tu_count_ >= parse_setup.unit_reads->size())
@@ -1606,11 +1610,19 @@ bool Parser::view_hides(const void* p, bool enums, bool exact) const {
     const auto& views = enums ? tu_view_enums_ : tu_view_decls_;
     auto it = views.find(p);
     if (it == views.end()) return false;
-    const Vec<u32>& reads = (*parse_setup.unit_reads)[tu_count_];
     for (usize i = it->second.size(); i--;)
-        if (auto [unit, read] = it->second[i]; unit == tu_count_ || (read && reads_have(reads, read) && read_reached(read, exact)))
-            return false;
+        if (reads_decl(tu_count_, it->second[i], exact)) return false;
     return true;
+}
+
+// What a template sees depends on the unit that holds its text, not on the one that instantiates it.
+bool Parser::type_unread(const Entry& e) const {
+    if (in_runtime() || !cxx()) return false;
+    usize at = copied_from(pos_), unit = at < tu_start_ ? unit_at(at) : tu_count_;
+    if (unit >= parse_setup.unit_reads->size()) return false;
+    if (e.value) return !reads_decl(unit, {u32(e.value >> 32) - 1, u32(e.value)});
+    auto it = tu_view_decls_.find(e.p);
+    return it != tu_view_decls_.end() && none_of(it->second, [&](Pair<u32, u32> at) { return reads_decl(unit, at); });
 }
 
 bool Parser::fn_name_hidden(u32 sym, const Entry& x) const {

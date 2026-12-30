@@ -2011,8 +2011,9 @@ TemplateDef* Parser::member_var_template_of_instance(usize k) {
 const Entry* Parser::earlier_class_template(u32 name, const TemplateDef* td, const Entry* found, bool fwd) {
     if (!view_filter_ || in_runtime() || !cxx() || depth() != 0 || class_body_depth_ || name >= table_.size()) return found;
     const Entry* e = found && class_template_entry(*found) && found->ns == cur_ns_ && found->depth == 0 ? found : nullptr;
+    // An entry with a value comes from `using N::Name;` and declares no template here.
     for (const Entry& x : table_[name])
-        if (!e && x.depth == 0 && !x.rt && !x.member && x.ns == cur_ns_ && class_template_entry(x)) {
+        if (!e && x.depth == 0 && !x.rt && !x.value && !x.member && x.ns == cur_ns_ && class_template_entry(x)) {
             const auto* old = static_cast<const TemplateDef*>(x.p);
             if (old->is_alias == td->is_alias && old->params.size() == td->params.size()
                 && (old->class_fwd || fwd

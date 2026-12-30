@@ -3332,7 +3332,23 @@ class Parser : TokenCursor, ParseState, SoftState {
     u32 read_of_line(u32 line) const;
     bool reads_have(const Vec<u32>& reads, u32 read) const;
     bool unseen_exact(const void* p) const;
+    // Whether `unit` sees what the unit `at.first` declares in the header read `at.second`, or 0 for its own text.
+    bool reads_decl(usize unit, Pair<u32, u32> at, bool exact = false) const;
     bool view_hides(const void* p, bool enums = false, bool exact = false) const;
+    usize unit_at(usize pos) const { return usize(std::ranges::upper_bound(tu_starts_, pos) - tu_starts_.begin()); }
+    // Whether a type declared here is seen only by the units that read its header.
+    bool declares_for_readers() const {
+        return view_filter_ && cxx() && depth() == 0 && class_body_depth_ == 0 && !in_runtime();
+    }
+    // The value of the entry of an alias or a `using N::Name;`: the unit and the read of the header that declare it.
+    i64 alias_view(SrcLoc loc) const {
+        return declares_for_readers() ? i64(tu_count_ + 1) << 32 | read_of_line(loc.line) : 0;
+    }
+    bool type_unread(const Entry& e) const;
+    // Whether `e` is a type or class template that the code being read cannot see.
+    bool type_hidden(const Entry& e) const {
+        return view_filter_ && !e.rt && (e.kind == EntryKind::Type || class_template_entry(e)) && type_unread(e);
+    }
     bool fn_hidden(Func* f) { return f->view_kept && fn_view_hides(f); }
     bool template_hidden(TemplateDef* td) const {
         if (!view_filter_ || !tu_main_lines_ || program_end_ || td->runtime || td->owner || td->is_class || td->pos >= tu_start_

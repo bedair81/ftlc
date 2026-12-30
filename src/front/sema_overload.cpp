@@ -3770,8 +3770,7 @@ bool Parser::adl_unit_hides(const Func* f, const Vec<Type*>& classes) const {
         const StructDef* sd = t->sd;
         if (sd->is_closure || sd->local_class) {
             if (!sd->def_pos || tu_starts_.empty() || read_of_line(toks_[sd->def_pos].loc().line)) continue;
-            auto it = std::ranges::upper_bound(tu_starts_, usize(sd->def_pos));
-            if (usize unit = usize(it - tu_starts_.begin()); sd->def_pos >= user_start_ && !declared_in(u32(unit))) return true;
+            if (sd->def_pos >= user_start_ && !declared_in(u32(unit_at(sd->def_pos)))) return true;
         } else if (auto v = tu_view_decls_.find(Types::unqual(t)); v != tu_view_decls_.end()) {
             if (none_of(v->second, [&](const Pair<u32, u32>& e) { return e.second || declared_in(e.first); })) return true;
         }
