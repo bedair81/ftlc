@@ -144,6 +144,15 @@ class LazyVec {
     const T* end() const { return v_ ? v_->data() + v_->size() : nullptr; }
 };
 
+// What an unqualified name is looked up from.
+struct NameContext {
+    Type *cur_class_ = nullptr, *body_class_ = nullptr, *friend_class_ = nullptr, *init_class_ = nullptr;
+    u32 cur_ns_ = 0;
+    bool open_members_ = false;
+};
+namespace {
+struct GenericLambda;
+}
 struct TemplateDecl {
     u32 name;
     u32 ns = 0;
@@ -171,7 +180,6 @@ struct TemplateDecl {
     bool static_data = false;
     bool is_ctor = false, is_static = false;
     bool xobj = false;
-    bool lambda_sig = false;
     bool fwd_decl = false;
     bool own_member_defs = false;
     bool sig_exact = false;
@@ -197,6 +205,7 @@ struct TemplateDecl {
     TemplateDef* next = nullptr;
     Func* plain = nullptr;
     Type* owner = nullptr;
+    GenericLambda* lambda = nullptr; // whose names it sees instead of those of `ns` and `owner`
     TemplateDef* def = nullptr;
     TemplateDef* outer = nullptr;
     LazyVec<TemplateDef*> members;
@@ -465,14 +474,14 @@ struct GenericLambda {
     Vec<Cap> caps;
     Vec<Pair<Var*, u32>> renames;
     UnorderedMap<String, Func*> inst;
-    Type* outer_cls = nullptr;
+    const NameContext* outer = nullptr;
     TemplateDef* tmpl = nullptr;
-    u32 ns = 0;
     bool is_static = false;
     bool is_mutable = false;
     bool sig_done = false;
     ThinVec<PlainPair<u32, TArg>> outer_bindings;
     Vec<Pair<u32, Entry>> outer_names;
+    Vec<Pair<u32, Entry>> unevaluated_names; // variables that its template header and default arguments can only name
     Vec<u32> outer_usings, outer_lib_usings;
     TemplateDef* sig = nullptr;
     TemplateDef* cons = nullptr;
@@ -519,15 +528,13 @@ struct TokenCursor {
     mutable usize peek_lim_ = 0;
 };
 
-struct ParseState {
+struct ParseState : NameContext {
     usize pos_ = 0;
     Func* fn_ = nullptr;
     usize exc_boundary_ = 0, live_floor_ = 0;
-    Type* cur_class_ = nullptr;
-    Type* body_class_ = nullptr;
     Var* this_var_ = nullptr;
     u32 floor_ = 0;
-    u32 cur_ns_ = 0;
+    u32 hiding_depth_ = 0; // a declaration in this scope may hide one from around a lambda in the same scope
     int class_body_depth_ = 0;
     u32 class_inst_depth_ = 0;
     u32 nest_depth_ = 0;
@@ -554,9 +561,7 @@ struct SoftState {
     Vec<Type*>* lambda_auto_types_ = nullptr;
     Vec<u8>* lambda_auto_lvalues_ = nullptr;
     Vec<Type*>* lambda_auto_arrays_ = nullptr;
-    GenericLambda* pattern_lambda_ = nullptr;
     Func* default_arg_fn_ = nullptr;
-    Type* init_class_ = nullptr;
     usize temps_floor_ = 0;
     u32 cond_body_depth_ = 0, cond_decl_depth_ = 0;
     int conv_ctor_depth_ = 0;
@@ -2294,7 +2299,6 @@ class Parser : TokenCursor, ParseState, SoftState {
     Type* subst_pack(Type* t, Type* pack, Type* elem);
     UnorderedSet<u32> pack_names_;
     UnorderedMap<u64, u32> pack_elem_syms_;
-    Type* friend_class_ = nullptr;
     bool ctor_guide_ = false;
     bool using_std_ = false;
     Vec<usize> using_std_at_;
@@ -3336,7 +3340,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     bool fn_hidden(Func* f) { return f->view_kept && fn_view_hides(f); }
     bool template_hidden(TemplateDef* td) const {
         if (!view_filter_ || !tu_main_lines_ || program_end_ || td->runtime || td->owner || td->is_class || td->pos >= tu_start_
-            || in_runtime() || (pattern_lambda_ && pattern_lambda_->tmpl == td)
+            || in_runtime() || td->lambda
             || (td->is_ctor && !td->guide_ret))
             return false;
         if (td->view_unit != tu_count_ + 1) {
@@ -3503,6 +3507,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     Expr* throw_to_terminate(Expr* e, SrcLoc loc);
     void exc_current_body();
     UnorderedMap<StructDef*, GenericLambda*> generic_lambdas_;
+    UnorderedMap<StructDef*, NameContext> closure_from_;
     const GenericLambda* coro_self_copy_ = nullptr;
     usize lambda_auto_index_ = 0;
     Expr* capture_init(Expr* m, Expr* src, bool by_ref, SrcLoc loc);
@@ -3521,7 +3526,9 @@ class Parser : TokenCursor, ParseState, SoftState {
     UnorderedMap<Func*, Type*> lambda_refs_;
     TemplateDef* lambda_sig_of(GenericLambda* g);
     Type* lambda_sig_type(GenericLambda* g, TemplateDef* sig, Vec<Var*>& params);
-    void bind_lambda_outer(GenericLambda* g, const ThinVec<PlainPair<u32, TArg>>& tb);
+    // `unevaluated`: for the template header or a default argument, which can name the variables around the lambda.
+    void bind_lambda_outer(GenericLambda* g, const ThinVec<PlainPair<u32, TArg>>& tb, bool unevaluated = false);
+    void declare_around_lambda(const Vec<Pair<u32, Entry>>& names);
     TemplateDef* lambda_constraints(GenericLambda* g, usize req_at);
     void lambda_body(
         GenericLambda* g, Type* cls, Func* f, Vec<Var*>& params, u32 self_name, Type* self_ty, ThinVec<PlainPair<u32, TArg>>& tb,
@@ -3910,6 +3917,21 @@ class Parser : TokenCursor, ParseState, SoftState {
     using SavedState = ParseState;
     void note_user_pos();
     SavedState save();
+    // Names are looked up in `ns` and `cls` from here on, not where the declaration is used.
+    void look_from(u32 ns, Type* cls) {
+        static_cast<NameContext&>(*this) = {.cur_class_ = cls, .cur_ns_ = ns};
+    }
+    // For a lambda, this also declares the names around it in the current scope.
+    void look_from(const TemplateDef* td) {
+        if (!td->lambda) return look_from(td->ns, td->owner);
+        bind_lambda_outer(td->lambda, {}, true);
+    }
+    // The body of the class may have closed since `at` was saved.
+    void look_from(const NameContext& at) {
+        bool open = open_members_ && body_class_ == at.body_class_;
+        static_cast<NameContext&>(*this) = at;
+        open_members_ = open;
+    }
     SavedState enter_template(u32 ns);
     void restore(const SavedState& st);
     void leave_closure_body(const SavedState& st, Vec<LambdaCtx*>& outer) {
@@ -4246,6 +4268,10 @@ class Parser : TokenCursor, ParseState, SoftState {
     bool type_lookup_hides(const Entry& e) const {
         return type_lookup_ && (e.kind == EntryKind::Var || e.kind == EntryKind::Func || e.kind == EntryKind::EnumConst);
     }
+    // The members of a class whose body is open are among the global entries: only that body sees them there.
+    bool open_member_hides(u32 sym, const Entry& e) const {
+        return e.member && !e.depth && !open_members_ && class_scoped(sym, e.kind, e.p);
+    }
     [[gnu::noinline]] const Entry* lookup_global(const Vec<Entry>& st, u32 sym) const;
     struct LkMemo {
         u32 ns = UINT32_MAX, floor = 0, flags = 0, epoch = 0, vis = 0;
@@ -4272,7 +4298,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     mutable TokLookup tok_lookup_;
     const Entry* lookup_here(u32 sym) const;
     const Entry* lookup_ns_memo(const Vec<Entry>& st, u32 sym) const;
-    const Entry* lookup_global_entry(const Vec<Entry>& st) const;
+    const Entry* lookup_global_entry(const Vec<Entry>& st, u32 sym) const;
     Type* qualified_class_before(usize k) const;
     Type* typedef_named(u32 sym) const;
 

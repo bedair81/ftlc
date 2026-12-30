@@ -1336,7 +1336,7 @@ bool Parser::same_member_template(const TemplateDecl* a, const TemplateDecl* b) 
         && a->sig_required == b->sig_required && a->pos == b->pos && a->sig_params == b->sig_params
         && a->head_req_pos == b->head_req_pos && a->trailing_req_pos == b->trailing_req_pos && a->var_init == b->var_init
         && a->args_pos == b->args_pos && a->body_pos == b->body_pos
-        && a->ttp_index == b->ttp_index && a->lambda_sig == b->lambda_sig && a->static_data == b->static_data;
+        && a->ttp_index == b->ttp_index && !a->lambda == !b->lambda && a->static_data == b->static_data;
 }
 
 static bool forwards_lvalue(const Type* pattern, const Type* declared) {
@@ -4117,9 +4117,8 @@ Type* Parser::nttp_int_type_of(TemplateDef* td, const TParamDef* tp) {
         if (td->owner && td->owner->is_struct()) return nttp_type_parsed(td, tp);
         SavedState st = save();
         push_floor_scope();
-        cur_class_ = body_class_ = nullptr;
+        look_from(td);
         pos_ = k;
-        cur_ns_ = td->ns;
         usize qe;
         int q = qual_chain(0, &qe);
         k += qe;
@@ -4136,9 +4135,6 @@ Type* Parser::nttp_int_type_of(TemplateDef* td, const TParamDef* tp) {
         }
         pop_scope();
         restore(st);
-        if (!e && q == -1 && toks_[k].kind == Tok::Ident && toks_[k + 1].kind != Tok::ColonColon
-            && toks_[k + 1].kind != Tok::Lt)
-            e = lookup(toks_[k].sym);
         Tok d = toks_[k + 1].kind;
         if (!t && (!e || e->kind != EntryKind::Type
                    || !(d == Tok::Ident || d == Tok::Ellipsis || d == Tok::Comma || d == Tok::Gt || d == Tok::Assign
@@ -4191,18 +4187,20 @@ Type* Parser::nttp_class_type_uncached(TemplateDef* td, usize i) {
     if (toks_[k].kind != Tok::Ident && toks_[k].kind != Tok::ColonColon) return nullptr;
     if (toks_[k].kind == Tok::Ident && tparam_index(td, toks_[k].sym) != SIZE_MAX)
         return nullptr;
-    usize sv_pos = pos_;
-    u32 sv_ns = cur_ns_;
-    pos_ = k;
-    cur_ns_ = td->ns;
+    SavedState st = save();
+    auto look = [&](usize at) {
+        push_floor_scope();
+        look_from(td);
+        pos_ = at;
+    };
+    look(k);
     usize qe;
     int q = qual_chain(0, &qe);
     k += qe;
     const Entry* e = toks_[k].kind == Tok::Ident && toks_[k + 1].kind != Tok::ColonColon ? lookup_q(q, toks_[k].sym)
                                                                                         : nullptr;
-    pos_ = sv_pos;
-    cur_ns_ = sv_ns;
-    if (!e && q == -1 && toks_[k].kind == Tok::Ident) e = lookup(toks_[k].sym);
+    pop_scope();
+    restore(st);
     if (!e) return nullptr;
     {
         usize d = toks_[k + 1].kind == Tok::Lt ? angle_end(k + 1) : k + 1;
@@ -4219,9 +4217,7 @@ Type* Parser::nttp_class_type_uncached(TemplateDef* td, usize i) {
             for (usize j = k + 2, end = angle_end(k + 1); j < end; ++j)
                 if (toks_[j].kind == Tok::Ident && tparam_index(td, toks_[j].sym) != SIZE_MAX) return nullptr;
             Type* t = nullptr;
-            swap(pos_, k0), swap(cur_ns_, sv_ns);
-            softly([&] { return (t = type_name()) != nullptr; });
-            swap(pos_, k0), swap(cur_ns_, sv_ns);
+            softly([&] { return look(k0), (t = type_name()) != nullptr; });
             return t && t->is_class() ? Types::unqual(t) : nullptr;
         }
         return ctad_type(static_cast<TemplateDef*>(e->p));
@@ -4930,9 +4926,8 @@ Type* Parser::nttp_param_type(TemplateDef* td, const Vec<TArg>& given, usize i, 
     SavedState st = save();
     split_pos_ = SIZE_MAX;
     push_floor_scope();
-    cur_ns_ = td->ns;
-    if (td->owner && td->owner->is_struct()) enter_class_scope_cached(td->owner, td), cur_class_ = td->owner;
-    else cur_class_ = body_class_ = nullptr;
+    look_from(td);
+    if (td->owner) enter_class_scope_cached(td->owner, td);
     for (usize j = 0; j < i && j < given.size(); ++j) bind_template_param(td->params[j].sym, given[j]);
     pos_ = td->params[i].type_pos;
     no_gt_ = true;
@@ -5112,11 +5107,9 @@ Vec<TArg> Parser::template_args(TemplateDef* td, Vec<TArg> given, usize upto) {
         }
         SavedState st = save();
         split_pos_ = SIZE_MAX;
-        push_scope();
-        if (!td->lambda_sig) floor_ = depth();
-        cur_ns_ = td->ns;
-        if (td->owner && td->owner->is_struct()) enter_class_scope_cached(td->owner, td), cur_class_ = td->owner;
-        else cur_class_ = body_class_ = nullptr;
+        push_floor_scope();
+        look_from(td);
+        if (td->owner) enter_class_scope_cached(td->owner, td);
         for (usize j = 0; j < i; ++j) bind_template_param(p.dflt_names ? (*p.dflt_names)[j] : td->params[j].sym, given[j]);
         pos_ = p.dflt_pos;
         if (p.is_template) {
@@ -5607,25 +5600,15 @@ Type* Parser::instantiate_alias(TemplateDef* td, Vec<TArg> args) {
     split_pos_ = SIZE_MAX;
     no_gt_ = false;
     push_floor_scope();
-    cur_ns_ = td->ns;
     Entry outer{};
     usize self_at = td->alias_self == 1 ? names_itself(td) : 0;
-    if (td->owner && td->owner->is_struct()) {
-        if (self_at) {
-            cur_class_ = body_class_ = nullptr;
-            if (const Entry* e = lookup_table(td->name)) outer = *e;
-        }
-    } else {
-        cur_class_ = body_class_ = nullptr;
+    if (self_at && td->owner) {
+        look_from(td->ns, nullptr);
+        if (const Entry* e = lookup_table(td->name)) outer = *e;
     }
-    Type* entered_from = cur_class_;
-    if (td->owner && td->owner->is_struct()) cur_class_ = td->owner;
+    look_from(td);
     auto bind = [&] {
-        if (td->owner && td->owner->is_struct()) {
-            Type* sv = exchange(cur_class_, entered_from);
-            enter_class_scope(td->owner);
-            cur_class_ = sv;
-        }
+        if (td->owner) enter_class_scope(td->owner);
         bind_params(td->params, args);
     };
     if (fallback) bind();
@@ -5768,9 +5751,8 @@ bool Parser::alias_tree(TemplateDef* td) {
     split_pos_ = SIZE_MAX;
     no_gt_ = false;
     push_floor_scope();
-    cur_ns_ = td->ns;
-    cur_class_ = body_class_ = nullptr;
-    if (td->owner && td->owner->is_struct()) enter_class_scope(td->owner), cur_class_ = td->owner;
+    look_from(td);
+    if (td->owner) enter_class_scope(td->owner);
     bind_placeholders(td);
     pos_ = td->pos;
     bool sv_mode = exchange(tree_mode_, true);
@@ -6294,7 +6276,6 @@ int Parser::lazy_mark(TemplateDef* td) {
 void Parser::instance_body(TemplateDef* td, TemplateDef* ps, Type* st) {
     StructDef* sd = st->sd;
     SavedState s = enter_template(td->ns);
-    cur_class_ = nullptr;
     this_var_ = nullptr;
     bool inner = td->owner && td->is_class;
     if (inner && !ps) {
@@ -6490,7 +6471,6 @@ void Parser::define_nested_class(Type* inst, TemplateDef* def) {
     if (inst->sd->bindings.size() != def->params.size()) return;
     if (!en) nt->sd->lazy = false;
     SavedState s = enter_template(def->ns);
-    cur_class_ = nullptr;
     this_var_ = nullptr;
     enter_class_scope(owner);
     push_scope();
@@ -6618,8 +6598,6 @@ Func* Parser::instantiate_func(TemplateDef* td, const Vec<TArg>& args) {
     if (inst_depth > max_inst_depth) inst_depth_exceeded("function", interner().name(td->name));
     if (signature_may_fail(td, &args)) {
         SavedState s = enter_template(td->ns);
-        cur_class_ = nullptr;
-        if (!friend_tmpls_.contains(td)) body_class_ = nullptr;
         ThinVec<PlainPair<u32, TArg>> b;
         pair_params(td->params, args, b);
         bind_template_params(b);
@@ -6684,8 +6662,6 @@ Func* Parser::instantiate_func(TemplateDef* td, const Vec<TArg>& args) {
             if (k2 == key) pos_ = at, member_spec = true;
     SrcLoc loc = peek().loc();
     usize decl_from = pos_;
-    if (!td->owner) cur_class_ = nullptr;
-    if (!td->owner && !friend_tmpls_.contains(td)) body_class_ = nullptr;
     if (td->owner) {
         push_scope();
         enter_class_scope(td->owner);
@@ -6865,7 +6841,7 @@ Func* Parser::instantiate_func(TemplateDef* td, const Vec<TArg>& args) {
     if (td->runtime && !prog_.rt_fn_attrs.empty())
         if (auto it = prog_.rt_fn_attrs.find(td->name); it != prog_.rt_fn_attrs.end()) prog_.rt_fn_attrs[f->name] |= it->second;
     if (!td->runtime && ds.is_constexpr && !ds.is_consteval) f->constexpr_kind = 2;
-    else if (!td->runtime && !ds.is_consteval && !td->lambda_sig) f->constexpr_kind = 1;
+    else if (!td->runtime && !ds.is_consteval && !td->lambda) f->constexpr_kind = 1;
     if (!td->runtime && ds.is_consteval) f->constexpr_kind = 3;
     f->ret_cv = last_ret_cv_;
     f->is_noexcept = sig_noexcept;
@@ -7050,11 +7026,8 @@ void Parser::build_pattern(TemplateDef* td) {
     split_pos_ = SIZE_MAX;
     push_floor_scope();
     fn_ = nullptr;
-    cur_ns_ = td->ns;
-    if (!friend_tmpls_.contains(td)) cur_class_ = td->owner, body_class_ = nullptr;
+    look_from(td);
     if (td->owner) enter_class_scope(td->owner), push_scope();
-    bool outer = td->lambda_sig && pattern_lambda_ && pattern_lambda_->tmpl == td;
-    if (outer) bind_lambda_outer(pattern_lambda_, {}), push_scope();
     Vec<TArg> own = bind_placeholders(td);
     bool guide_names_tmpl = false;
     if (td->guide_ret)
@@ -7072,7 +7045,7 @@ void Parser::build_pattern(TemplateDef* td) {
     bool sv_pat = in_pattern_;
     bool sv_fail = sfinae_fail_;
     in_pattern_ = true;
-    if (td->lambda_sig) {
+    if (td->lambda) {
         td->pattern = declarator(void_type, nullptr, &params);
     } else if (td->is_ctor) {
         skip_to_ctor_name();
@@ -7104,7 +7077,6 @@ void Parser::build_pattern(TemplateDef* td) {
     in_pattern_ = sv_pat;
     sfinae_fail_ = sv_fail;
     for (Var* p : params) td->pattern_defaults.push_back(p->dflt_pos != 0);
-    if (outer) pop_scope();
     if (td->owner) pop_scope();
     pop_scope();
     restore(s);
@@ -7919,21 +7891,14 @@ bool Parser::eval_concept(ConceptDef* cd, Vec<TArg> args) {
     u8& slot = c->second;
     bool r = softly([&] {
         push_floor_scope();
-        Type* sv_cls = cur_class_;
-        Var* sv_this = this_var_;
-        u32 sv_ns = cur_ns_;
-        cur_class_ = nullptr;
+        look_from(td->ns, nullptr);
         this_var_ = nullptr;
         Override in_c(in_concept_, true);
-        cur_ns_ = td->ns;
         Vec<TArg> dflt;
         if (args.size() < td->params.size()) dflt = template_args(td, args);
         const Vec<TArg>& full = args.size() < td->params.size() ? dflt : args;
         bind_params(td->params, full);
         bool ok = constraint_value(cd->expr_pos, cd->expr_end);
-        cur_class_ = sv_cls;
-        this_var_ = sv_this;
-        cur_ns_ = sv_ns;
         pop_scope();
         return ok;
     });
@@ -8772,18 +8737,11 @@ bool Parser::constraint_value(usize at, usize end) {
 bool Parser::check_constraints_uncached(TemplateDef* td, const Vec<TArg>& args, DeduceWhy* why) {
     auto in_template_scope = [&](auto&& body) {
         push_floor_scope();
-        Type* sv_cls = cur_class_;
-        Var* sv_this = this_var_;
-        auto sv_ns = cur_ns_;
-        cur_ns_ = td->ns;
+        look_from(td);
         if (td->owner) enter_class_scope(td->owner);
-        cur_class_ = td->owner;
         this_var_ = nullptr;
         bind_params(td->params, args);
         bool r = body();
-        cur_ns_ = sv_ns;
-        cur_class_ = sv_cls;
-        this_var_ = sv_this;
         pop_scope();
         return r;
     };
@@ -8981,7 +8939,7 @@ bool Parser::signature_may_fail(TemplateDef* td, const Vec<TArg>* args) {
     };
     if (td->probe >= 0) return result();
     td->probe = 0;
-    if (td->lambda_sig) return false;
+    if (td->lambda) return false;
     bool packs2 = count_if(td->params, [](const TParamDef& p) { return p.is_pack; }) > 1;
     for (const TParamDef& p : td->params) {
         if (!p.type_pos) continue;
@@ -9630,7 +9588,7 @@ bool Parser::attach_out_of_line(Func* f) {
         split_pos_ = SIZE_MAX;
         push_floor_scope();
         fn_ = nullptr;
-        cur_ns_ = m->ns;
+        look_from(m->ns, nullptr);
         ThinVec<PlainPair<u32, TArg>> b;
         auto& cb = inst->sd->bindings;
         pair_params(m->params, cb, b);
@@ -9732,7 +9690,7 @@ bool Parser::attach_nested_out_of_line(Func* f, Type* inst, const Vec<u32>& path
         split_pos_ = SIZE_MAX;
         push_floor_scope();
         fn_ = nullptr;
-        cur_ns_ = m->ns;
+        look_from(m->ns, nullptr);
         ThinVec<PlainPair<u32, TArg>> b;
         if (top) pair_params(mo->params, top->sd->bindings, b);
         pair_params(m->outer->params, owner->sd->bindings, b);
@@ -9887,12 +9845,10 @@ void Parser::define_static_members(Type* inst, const TemplateDef* only, const Ty
         split_pos_ = SIZE_MAX;
         no_gt_ = false;
         push_floor_scope();
-        cur_ns_ = m->ns;
+        look_from(m->ns, holder);
         auto& cb = inst->sd->bindings;
-        Type* sv_cls = cur_class_;
         enter_class_scope(inst);
         if (holder != inst) enter_class_scope(holder);
-        cur_class_ = holder;
         push_scope();
         auto member = [&](u32 p) {
             const StructDef* sd = holder->sd;
@@ -9913,7 +9869,6 @@ void Parser::define_static_members(Type* inst, const TemplateDef* only, const Ty
             pos_ = is(Tok::RParen) ? pos_ + 1 : closer(pos_) + 1;
         note_section(g, m->pos, pos_);
         static_member_definition(g, g->loc, implicit_instance(inst->sd));
-        cur_class_ = sv_cls;
         pop_scope();
         pop_scope();
         restore(s);
@@ -10093,8 +10048,7 @@ void Parser::parse_lazy_body(Func* f) {
     lambdas_.clear();
     live_floor_ = exc_boundary_ = live_.size();
     push_floor_scope();
-    cur_ns_ = f->ns;
-    body_class_ = nullptr;
+    look_from(f->ns, nullptr);
     bind_template_params(f->lazy->bindings);
     if (toks_[f->lazy->pos].kind == Tok::LazyBody) f->lazy->pos = u32(materialize_lazy(f->lazy->pos));
     pos_ = f->lazy->pos;
@@ -10107,7 +10061,6 @@ void Parser::parse_lazy_body(Func* f) {
         enter_class_scope(f->friend_of());
         friend_class_ = f->friend_of();
         function_body(f, params);
-        friend_class_ = nullptr;
     } else function_body(f, params);
     for (usize i = n_queue; i < lazy_queue_.size(); ++i) lazy_queue_[i]->body_use = true;
     body_soft_ = sv_body_soft;
@@ -10545,7 +10498,6 @@ bool Parser::trait_probe(char kind, ListRef<Type*> ts, const Function<Expr*()>& 
         enter_template(0);
         if (pos_ < toks_.size() && in_runtime() && user_start_ < toks_.size()) pos_ = user_start_;
         fn_ = trait_fn_;
-        cur_class_ = body_class_ = init_class_ = nullptr;
         this_var_ = nullptr;
         ++decltype_depth_;
         return (r = build()) != nullptr;
@@ -11316,7 +11268,7 @@ Type* Parser::partial_nttp_type(TemplateDef* ps, usize j) {
     SavedState st = save();
     split_pos_ = SIZE_MAX;
     push_floor_scope();
-    cur_ns_ = ps->ns;
+    look_from(ps);
     if (ps->owner && ps->owner->is_struct()) partial_owner_scope(ps);
     bind_placeholders(ps);
     pos_ = ps->params[j].type_pos;
@@ -11385,8 +11337,7 @@ const Vec<TArg>* Parser::partial_pattern(TemplateDef* td, TemplateDef* ps, usize
         SavedState st = save();
         split_pos_ = SIZE_MAX;
         push_floor_scope();
-        cur_ns_ = ps->ns;
-        cur_class_ = ps->owner && ps->owner->is_struct() ? ps->owner : nullptr, body_class_ = nullptr;
+        look_from(ps);
         if (ps->owner && ps->owner->is_struct()) partial_owner_scope(ps);
         bind_placeholders(ps);
         pos_ = ps->args_pos;
@@ -11559,8 +11510,7 @@ bool Parser::match_partial(TemplateDef* td, TemplateDef* ps, const Vec<TArg>& ar
         SavedState s3 = save();
         split_pos_ = SIZE_MAX;
         push_floor_scope();
-        cur_ns_ = ps->ns;
-        cur_class_ = ps->owner && ps->owner->is_struct() ? ps->owner : nullptr, body_class_ = nullptr;
+        look_from(ps);
         if (ps->owner && ps->owner->is_struct()) partial_owner_scope(ps);
         bind_params(ps->params, out);
         pos_ = ps->args_pos;

@@ -181,7 +181,7 @@ void Parser::guarded_top_level() {
     volatile usize n_hidden = hidden_entries_.size(), n_bodies = outer_bodies_.size();
     u32 n_undo = undo_log.n;
     int sv_decl_ns = decl_ns_, sv_class_depth = class_body_depth_;
-    Type *sv_outer = nested_outer_, *sv_friend = friend_class_;
+    Type* sv_outer = nested_outer_;
     bool sv_spec = spec_pending_, sv_pattern = in_pattern_, sv_force = force_global_, sv_pack = pack_types_;
     jmp_buf here;
     jmp_buf* outer = recover_jmp;
@@ -214,7 +214,6 @@ void Parser::guarded_top_level() {
     decl_ns_ = sv_decl_ns;
     class_body_depth_ = sv_class_depth;
     nested_outer_ = sv_outer;
-    friend_class_ = sv_friend;
     spec_pending_ = sv_spec;
     in_pattern_ = sv_pattern;
     force_global_ = sv_force;

@@ -167,7 +167,7 @@ Parser::SavedState Parser::enter_template(u32 ns) {
     push_floor_scope();
     fn_ = nullptr;
     live_floor_ = exc_boundary_ = live_.size();
-    cur_ns_ = ns;
+    look_from(ns, nullptr);
     decl_ns_ = -1;
     qual_class_ = nullptr;
     return s;
@@ -714,7 +714,7 @@ const Entry* Parser::lookup_ns(const Vec<Entry>& st, u32 sym, bool* local, const
         const Entry& x = st[i];
         if (chain_only && x.ns && x.depth == 0 && !nss_[x.ns].inl && !encloses(x.ns, cur_ns_)) continue;
         if (x.depth != 0 && local) *local = true;
-        if (type_lookup_hides(x)) continue;
+        if (type_lookup_hides(x) || open_member_hides(sym, x)) continue;
         if (x.depth != 0) {
             if (x.depth < floor_) continue;
             return &x;
@@ -908,7 +908,7 @@ void Parser::declare(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc loc) {
         u32 d = u32(scopes_.n - 1);
         Vec<Entry>& stack = table_[sym];
         if (d > 0
-            && (stack.empty() || stack.back().depth != d
+            && (stack.empty() || stack.back().depth != d || d == hiding_depth_
                 || (class_body_depth_ > 0 && stack.back().member && !view_on_
                     && (kind == EntryKind::EnumConst ? stack.back().kind == kind
                                                      : (kind == EntryKind::Type || kind == EntryKind::Template)
@@ -1359,7 +1359,7 @@ const Entry* Parser::lookup_table(u32 sym) const {
 }
 
 [[gnu::noinline]] const Entry* Parser::lookup_global(const Vec<Entry>& st, u32 sym) const {
-    const Entry* e = nss_.size() > 1 ? lookup_ns_memo(st, sym) : lookup_global_entry(st);
+    const Entry* e = nss_.size() > 1 ? lookup_ns_memo(st, sym) : lookup_global_entry(st, sym);
     if (e && (cur_class_ || body_class_)) [[unlikely]]
         return class_scope_first(sym, e);
     return e;
@@ -1382,7 +1382,7 @@ const Entry* Parser::lookup_ns_memo(const Vec<Entry>& st, u32 sym) const {
     if (visible_usings && user_using_pos_.back() > pos_ && !using_visible(user_using_pos_.back()))
         visible_usings = usings_before(pos_);
     bool rt = in_runtime();
-    u32 flags = 1u | (type_lookup_ ? 2u : 0u) | (rt ? 4u : 0u);
+    u32 flags = 1u | (type_lookup_ ? 2u : 0u) | (rt ? 4u : 0u) | (open_members_ ? 8u : 0u);
     if (sym >= lk_memo_.size()) lk_memo_.resize(max<usize>(sym + 64, lk_memo_.size() * 2));
     LkMemo& m = lk_memo_[sym];
     if (m.ns == cur_ns_ && (m.floor == floor_ || m.floor == UINT32_MAX) && m.flags == flags && m.epoch == lk_epoch_
@@ -1400,9 +1400,10 @@ const Entry* Parser::lookup_ns_memo(const Vec<Entry>& st, u32 sym) const {
     return e;
 }
 
-const Entry* Parser::lookup_global_entry(const Vec<Entry>& st) const {
+const Entry* Parser::lookup_global_entry(const Vec<Entry>& st, u32 sym) const {
     for (usize i = st.size(); i-- > 0;) {
-        if ((st[i].depth != 0 && st[i].depth < floor_) || type_lookup_hides(st[i])) continue;
+        if ((st[i].depth != 0 && st[i].depth < floor_) || type_lookup_hides(st[i]) || open_member_hides(sym, st[i]))
+            continue;
         if (st[i].depth == 0 && !st[i].rt && in_runtime()) {
             for (usize j = i; j-- > 0;)
                 if (st[j].depth == 0 && st[j].rt) return &st[j];

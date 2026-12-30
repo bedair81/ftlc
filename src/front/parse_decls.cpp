@@ -1626,10 +1626,12 @@ Type* Parser::struct_spec() {
             if (u32 n = local_names_[{fn_, name}]++) local_disc_[sd] = n;
         }
         if (cxx() && fn_ && depth() > 0 && !sd->outer) {
-            Func* in = fn_;
-            while (in->cls && in->cls->is_struct() && in->cls->sd->is_closure && in->cls->sd->closure_of)
-                in = in->cls->sd->closure_of;
-            if (in->cls && in->cls->is_struct()) sd->local_in = in->cls;
+            Type* in = fn_->cls;
+            while (in && in->is_struct() && in->sd->is_closure) {
+                const NameContext& from = closure_from_.at(in->sd);
+                in = from.cur_class_ ? from.cur_class_ : from.init_class_;
+            }
+            if (in && in->is_struct()) sd->local_in = in;
         }
         nested_outer_ = nullptr;
         slot = arena().make<Type>();
@@ -4346,13 +4348,10 @@ Type* Parser::declarator(Type* base, u32* name, Vec<Var*>* params, bool direct_i
                 dflt = u32(pos_);
                 int d = 0;
                 bool uneval = false;
-                while (!(d == 0 && (is(Tok::Comma) || is(Tok::RParen)))) {
-                    uneval |= is(Tok::KwSizeof) || is_ident(S_decltype) || is_ident(S_alignof) || is_ident(S_noexcept);
-                    if (usize ae = cxx() ? template_args_end(pos_) : 0) {
-                        pos_ = ae;
-                        continue;
-                    }
-                    d += nesting(peek().kind);
+                for (usize args_end = 0; pos_ < args_end || !(d == 0 && (is(Tok::Comma) || is(Tok::RParen)));) {
+                    uneval |= is(Tok::KwSizeof) || is(Tok::KwNoexcept) || is_ident(S_decltype) || is_ident(S_alignof);
+                    if (cxx() && pos_ >= args_end) args_end = template_args_end(pos_);
+                    if (pos_ >= args_end) d += nesting(peek().kind);
                     if (is(Tok::Eof)) fatal(peek().loc(), "unterminated default argument");
                     next();
                 }
@@ -5126,17 +5125,15 @@ void Parser::parse_library_at(const Vec<Pair<usize, u32>>& at, bool to_next, boo
     bool sv_trailing = trailing_ret_, sv_noexcept = last_noexcept_, sv_user_std = in_user_std_,
          sv_noexcept_strict = last_noexcept_strict_;
     u8 sv_ret_cv = last_ret_cv_;
-    Type* sv_friend = friend_class_;
     u32 sv_sym = lazy_decl_sym_;
     bool sv_force = force_global_, sv_sfinae = sfinae_, sv_sfinae_fail = sfinae_fail_, sv_pattern = in_pattern_;
     bool sv_internal = exchange(decl_internal_, false), sv_inline = exchange(decl_inline_, false);
     SpecAside sv_spec;
     if (spec_pending_) [[unlikely]] spec_aside(sv_spec);
     fn_ = nullptr;
-    cur_class_ = body_class_ = friend_class_ = nullptr;
+    look_from(0, nullptr);
     this_var_ = ret_slot_ = nullptr;
     class_body_depth_ = 0;
-    cur_ns_ = 0;
     no_gt_ = false;
     split_pos_ = SIZE_MAX;
     in_user_std_ = false;
@@ -5230,7 +5227,6 @@ void Parser::parse_library_at(const Vec<Pair<usize, u32>>& at, bool to_next, boo
     sfinae_fail_ = sv_sfinae_fail;
     in_pattern_ = sv_pattern;
     demand_reading_ = sv_demand_reading;
-    friend_class_ = sv_friend;
     last_ret_cv_ = sv_ret_cv;
     in_user_std_ = sv_user_std;
     last_noexcept_ = sv_noexcept;

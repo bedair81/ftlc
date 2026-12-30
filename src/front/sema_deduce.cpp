@@ -678,8 +678,7 @@ Type* Parser::value_type_pattern(TemplateDef* td, usize pos) {
     SavedState s = save();
     push_floor_scope();
     fn_ = nullptr;
-    cur_ns_ = td->ns;
-    cur_class_ = td->owner, body_class_ = nullptr;
+    look_from(td);
     if (td->owner) enter_class_scope(td->owner), push_scope();
     bind_placeholders(td);
     pos_ = pos;

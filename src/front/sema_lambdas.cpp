@@ -47,7 +47,12 @@ void Parser::outer_auto_use(Var* v, SrcLoc loc) {
         g = g->cls && g->cls->is_struct() && g->cls->sd->is_closure ? g->cls->sd->closure_of : nullptr;
     for (Type* c = cur_class_; g && c && c->is_struct() && !c->sd->is_closure; c = c->sd->outer)
         if (any_of(c->sd->local_names, [&](const StructDef::LocalName& l) { return l.p == v; })) g = nullptr;
-    StringView n = interner().name(v->name);
+    u32 name = v->name;
+    if (Type* closure = default_arg_fn_ ? default_arg_fn_->cls : nullptr)
+        if (auto it = generic_lambdas_.find(closure->sd); it != generic_lambdas_.end())
+            for (const auto& [sym, x] : it->second->unevaluated_names)
+                if (x.p == v) name = sym, g = nullptr;
+    StringView n = interner().name(name);
     if (!g) fatal(loc, "use of '{}', an automatic variable of the enclosing function", n);
 }
 
@@ -238,6 +243,7 @@ Expr* Parser::lambda_expr(SrcLoc loc) {
     if (!is(Tok::RBrack)) st->sd->sm.deleted |= SmMoveAssign | SmCtor;
     st->sd->closure_of = fn_;
     st->sd->ns = cur_ns_;
+    closure_from_[st->sd] = *this;
     if (fn_ && cxx()) {
         usize k = closer(pos_ - 1) + 1;
         while (toks_[k].kind != Tok::LParen && toks_[k].kind != Tok::LBrace && toks_[k].kind != Tok::Eof) ++k;
@@ -378,7 +384,6 @@ Expr* Parser::lambda_expr(SrcLoc loc) {
     if (is(Tok::Lt)) {
         --pos_;
         TemplateDef* td = parse_template_header();
-        td->lambda_sig = true;
         td->is_ctor = true;
         return generic_lambda(L, init_vars, loc, td);
     }
@@ -574,22 +579,25 @@ Expr* Parser::generic_lambda(LambdaCtx* L, Vec<Pair<u32, Var*>>& init_vars, SrcL
     if (td)
         if (TemplateDef* ab = abbreviated_template(g->param_pos))
             for (const TParamDef& p : ab->params) td->params.push_back(p);
-    g->outer_cls = cur_class_;
-    g->ns = cur_ns_;
+    g->outer = &closure_from_.at(st->sd);
+    if (td) td->lambda = g;
     if (fn_ && fn_->lazy && in_body_of(fn_)) g->outer_bindings = fn_->lazy->bindings;
     for (u32 d = max<u32>(floor_, 1); d <= depth(); ++d)
-        for (u32 sym : scopes_[d])
-            if (const Entry* e = lookup(sym);
-                e && e->depth == d
-                && (e->kind != EntryKind::Var || static_cast<Var*>(e->p)->global
-                    || static_cast<Var*>(e->p)->const_init))
-                g->outer_names.push_back({sym, *e});
-            else if (e && e->depth == d && !constexpr_image_of_.empty())
-                if (auto it = constexpr_image_of_.find(static_cast<Var*>(e->p)); it != constexpr_image_of_.end()) {
-                    Entry x = *e;
-                    x.p = it->second;
-                    g->outer_names.push_back({sym, x});
-                }
+        for (u32 sym : scopes_[d]) {
+            const Entry* e = lookup(sym);
+            if (!e || e->depth != d || any_of(init_vars, [&](const auto& v) { return v.first == sym; })) continue;
+            Var* v = e->kind == EntryKind::Var ? static_cast<Var*>(e->p) : nullptr;
+            Entry x = *e;
+            bool usable = !v || v->global || v->const_init;
+            if (auto it = constexpr_image_of_.find(v); !usable && it != constexpr_image_of_.end())
+                x.p = it->second, usable = true;
+            if (!usable) v->outer_auto = true;
+            (usable ? g->outer_names : g->unevaluated_names).push_back({sym, x});
+        }
+    for (auto& [sym, v] : init_vars) {
+        v->outer_auto = true;
+        g->unevaluated_names.push_back({sym, {EntryKind::Var, 0, v, 0}});
+    }
     for (auto& [d, u] : block_usings_)
         if (d >= floor_) g->outer_usings.push_back(u);
     for (auto& [d, u] : lib_usings_)
@@ -620,6 +628,8 @@ Expr* Parser::generic_lambda(LambdaCtx* L, Vec<Pair<u32, Var*>>& init_vars, SrcL
     UnorderedSet<u32> named, params, unevaluated;
     for (auto& [sym, tv] : init_vars)
         params.insert(sym), params.insert(pack_of(sym));
+    if (td)
+        for (const TParamDef& p : td->params) params.insert(p.sym);
     for (usize k = g->param_pos + 1, d = 1; k < g->body_pos && d > 0; ++k) {
         Tok tk = toks_[k].kind;
         d += nesting(tk);
@@ -976,26 +986,11 @@ Func* Parser::instantiate_generic_lambda(Type* cls, Vec<Expr*>& args, SrcLoc loc
     if (g->tmpl) {
         Vec<TArg> bound;
         if (given) bound = *given;
-        GenericLambda* sv_pl = exchange(pattern_lambda_, g);
         Vec<Expr*> dargs = args;
         if (self_param && obj && !by_type) dargs.insert(dargs.begin(), obj);
         bool all_given = given && args.empty() && !self_param && bound.size() == g->tmpl->params.size()
             && none_of(g->tmpl->params, [](const TParamDef& q) { return q.is_pack; });
-        if (g->outer_cls || !g->outer_bindings.empty()) {
-            SavedState s0 = save();
-            push_scope();
-            if (g->outer_cls && g->outer_cls->is_struct()) enter_class_scope(g->outer_cls);
-            bind_template_params(g->outer_bindings);
-            bool ok = all_given || deduce(g->tmpl, dargs, bound);
-            pop_scope();
-            restore(s0);
-            pattern_lambda_ = sv_pl;
-            if (!ok) fatal(loc, "no matching call to the lambda");
-        } else {
-            bool ok = all_given || deduce(g->tmpl, dargs, bound);
-            pattern_lambda_ = sv_pl;
-            if (!ok) fatal(loc, "no matching call to the lambda");
-        }
+        if (!all_given && !deduce(g->tmpl, dargs, bound)) fatal(loc, "no matching call to the lambda");
         if (!check_constraints(g->tmpl, bound))
             fatal(loc, "no matching call to the lambda: its constraints are not satisfied");
         pair_params(g->tmpl->params, bound, tb);
@@ -1003,7 +998,6 @@ Func* Parser::instantiate_generic_lambda(Type* cls, Vec<Expr*>& args, SrcLoc loc
     SavedState s = save();
     Vec<LambdaCtx*> saved_lambdas = exchange(lambdas_, {});
     pos_ = g->param_pos;
-    cur_ns_ = g->ns;
     push_floor_scope();
     bind_lambda_outer(g, tb);
     Vec<Type*> atys = tys;
@@ -1153,12 +1147,7 @@ Func* Parser::instantiate_generic_lambda(Type* cls, Vec<Expr*>& args, SrcLoc loc
     g->inst[key] = f;
     if (self_ty) lambda_self_tys_[f] = self_ty;
     if (!by_type) g->inst[sig] = f;
-    if (!tb.empty() || !g->outer_bindings.empty())
-        if (any_of(params, [](const Var* p) { return p->dflt_pos != 0; })) {
-            ThinVec<PlainPair<u32, TArg>> b = g->outer_bindings;
-            b.insert(b.end(), tb.begin(), tb.end());
-            lambda_dflt_bindings_[f] = std::move(b);
-        }
+    if (!tb.empty() && any_of(params, [](const Var* p) { return p->dflt_pos != 0; })) lambda_dflt_bindings_[f] = tb;
     leave_closure_body(s, saved_lambdas);
     auto parse_body = [this, g, cls, f, params, self_name, self_ty, tb, loc, self_cls, self_from]() mutable {
         Override keep_nn(not_noexcept_, not_noexcept_);
@@ -1197,8 +1186,7 @@ TemplateDef* Parser::lambda_sig_of(GenericLambda* g) {
         if (!p.is_type || p.is_template) return nullptr;
     TemplateDef* sig = arena().make<TemplateDef>();
     sig->params = td->params;
-    sig->ns = g->ns;
-    sig->lambda_sig = true;
+    sig->lambda = g;
     sig->pos = g->param_pos;
     Vec<Var*> params;
     Type* pat = lambda_sig_type(g, sig, params);
@@ -1217,7 +1205,6 @@ Type* Parser::lambda_sig_type(GenericLambda* g, TemplateDef* sig, Vec<Var*>& par
     SavedState s = save();
     Vec<LambdaCtx*> saved_lambdas = exchange(lambdas_, {});
     pos_ = g->param_pos;
-    cur_ns_ = g->ns;
     push_scope();
     bind_lambda_outer(g, {});
     push_scope();
@@ -1247,21 +1234,28 @@ TemplateDef* Parser::lambda_constraints(GenericLambda* g, usize req_at) {
     if (TemplateDef* ab = abbreviated_template(g->param_pos))
         td->params.insert(td->params.end(), ab->params.begin(), ab->params.end());
     td->trailing_req_pos = req_at;
+    td->lambda = g;
     return td;
 }
 
-void Parser::bind_lambda_outer(GenericLambda* g, const ThinVec<PlainPair<u32, TArg>>& tb) {
-    if (g->outer_cls && g->outer_cls->is_struct()) enter_class_scope(g->outer_cls);
-    bind_template_params(g->outer_bindings);
-    bind_template_params(tb);
-    for (auto& [sym, e] : g->outer_names) {
+void Parser::declare_around_lambda(const Vec<Pair<u32, Entry>>& names) {
+    for (auto& [sym, e] : names) {
         if (const Entry* x = lookup(sym); x && x->depth == depth() && x->p == e.p) continue;
-        if (any_of(tb, [sym](const auto& b) { return b.first == sym; })) continue;
         declare(sym, e.kind, e.p, e.value, {});
     }
+}
+
+void Parser::bind_lambda_outer(GenericLambda* g, const ThinVec<PlainPair<u32, TArg>>& tb, bool unevaluated) {
+    look_from(*g->outer);
+    if (cur_class_) enter_class_scope(cur_class_);
+    bind_template_params(g->outer_bindings);
+    declare_around_lambda(g->outer_names);
+    if (unevaluated) declare_around_lambda(g->unevaluated_names);
     for (u32 u : g->outer_usings) block_usings_.push_back({depth(), u});
     for (u32 u : g->outer_lib_usings) lib_usings_.push_back({depth(), u});
     if (!g->outer_usings.empty() || !g->outer_lib_usings.empty()) note_lookup_change();
+    hiding_depth_ = depth();
+    bind_template_params(tb);
 }
 
 void Parser::lambda_body(GenericLambda* g, Type* cls, Func* f, Vec<Var*>& params, u32 self_name, Type* self_ty,
@@ -1271,7 +1265,6 @@ void Parser::lambda_body(GenericLambda* g, Type* cls, Func* f, Vec<Var*>& params
     bool coro_copy = self_copy && cls->sd->coro_closure;
     SavedState s = save();
     Vec<LambdaCtx*> saved_lambdas = exchange(lambdas_, {});
-    cur_ns_ = g->ns;
     pos_ = g->body_pos;
     push_scope();
     bind_lambda_outer(g, tb);
@@ -1288,11 +1281,11 @@ void Parser::lambda_body(GenericLambda* g, Type* cls, Func* f, Vec<Var*>& params
     f->locals.clear();
     push_floor_scope();
     bind_lambda_outer(g, tb);
-    Override mf_depth(member_fn_depth_, g->outer_cls ? depth() : member_fn_depth_);
-    Override mf_class(member_fn_class_, g->outer_cls ? g->outer_cls : member_fn_class_);
+    Override mf_depth(member_fn_depth_, cur_class_ ? depth() : member_fn_depth_);
+    Override mf_class(member_fn_class_, cur_class_ ? cur_class_ : member_fn_class_);
     push_scope();
     bool caps_this = any_of(g->caps, [&](const auto& c) { return c.name == S_this; });
-    cur_class_ = !caps_this && g->outer_cls && g->outer_cls->is_struct() ? g->outer_cls : nullptr;
+    if (caps_this) cur_class_ = nullptr;
     this_var_ = nullptr;
     declare_params(f, params, self);
     Stmt* outer = mk_stmt(StmtKind::Block, loc);

@@ -160,9 +160,8 @@ void Parser::define_pending_var_templates() {
             pair_params(ooc->outer->params, td->owner->sd->bindings, b);
         SavedState st = save();
         push_floor_scope();
-        cur_ns_ = td->ns;
+        look_from(td);
         enter_class_scope(td->owner);
-        cur_class_ = td->owner;
         bind_template_params(b);
         fn_ = global_init_func();
         this_var_ = nullptr;
@@ -217,9 +216,8 @@ Expr* Parser::var_template_ref(TemplateDef* td, SrcLoc loc) {
         if (!g) {
             SavedState st = save();
             push_floor_scope();
-            cur_ns_ = td->ns;
+            look_from(td);
             enter_class_scope(td->owner);
-            cur_class_ = td->owner;
             ThinVec<PlainPair<u32, TArg>> b;
             pair_params((spec ? spec : td)->params, spec ? spec_args : targs, b);
             bind_template_params(b);
@@ -278,12 +276,8 @@ Expr* Parser::var_template_ref(TemplateDef* td, SrcLoc loc) {
     };
     push_floor_scope();
     no_gt_ = false;
-    cur_ns_ = td->ns;
-    cur_class_ = body_class_ = nullptr, this_var_ = nullptr;
-    if (primary->owner && primary->owner->is_struct()) {
-        enter_class_scope(primary->owner);
-        cur_class_ = primary->owner;
-    }
+    look_from(td->ns, primary->owner), this_var_ = nullptr;
+    if (primary->owner) enter_class_scope(primary->owner);
     bind_template_params(b);
     pos_ = td == primary ? decl_pos : td->pos;
     auto vds = decl_spec();
@@ -1363,9 +1357,8 @@ bool Parser::friend_spec_ok(StructDef* sd, Type* c) {
         for (usize from : f.at) {
             SavedState st = save();
             push_floor_scope();
-            cur_ns_ = sd->ns;
+            look_from(sd->ns, f.cls);
             enter_class_scope(f.cls);
-            Override in_class(cur_class_, f.cls);
             pos_ = from;
             while (is(Tok::KwClass) || is(Tok::KwStruct) || is_ident(S_union) || is_ident(S_friend)) next();
             Type* t = nullptr;
@@ -2064,6 +2057,7 @@ Type* Parser::class_body(Type* st, u32 name) {
     }
     Type* sv_body = body_class_;
     body_class_ = st;
+    bool sv_open = exchange(open_members_, open_members_ || !depth());
     if (cxx()) defining_.push_back(sd);
     bool sv_lazy_types = exchange(decl_types_lazy_, false);
     ++class_body_depth_;
@@ -3878,7 +3872,7 @@ Type* Parser::class_body(Type* st, u32 name) {
             Func* sv_fn = exchange(fn_, global_init_func());
             bool sv_check = exchange(no_exc_check_, true);
             u32 nn = not_noexcept_;
-            u32 sv_depth = field_init_depth_, sv_ns = cur_ns_;
+            u32 sv_depth = field_init_depth_;
             SavedSite sv_site = enter_site(Site::Member, 0, {});
             bool sv_sure = exchange(sure_fail_, false);
             if (sd->tmpl) ++decltype_depth_;
@@ -3911,7 +3905,7 @@ Type* Parser::class_body(Type* st, u32 name) {
                 as_member(true);
             sure_fail_ = sv_sure;
             leave_site(sv_site);
-            field_init_depth_ = sv_depth, cur_ns_ = sv_ns;
+            field_init_depth_ = sv_depth;
             no_exc_check_ = sv_check;
             fn_ = sv_fn;
             temps_.resize(mark);
@@ -3937,11 +3931,11 @@ Type* Parser::class_body(Type* st, u32 name) {
         pos_ = fr.at;
         friend_class_ = st;
         function_body(fr.f, fr.params);
-        friend_class_ = nullptr;
         restore(s);
     }
     pos_ = resume;
     body_class_ = sv_body;
+    open_members_ = sv_open;
     decl_types_lazy_ = sv_lazy_types;
     --class_body_depth_;
     for (usize i = shadow_mark; i < member_shadows_.size(); ++i) {
@@ -4246,11 +4240,10 @@ bool Parser::deferred_constraint_holds(Func* f) {
     Vec<Var*> params = it->second.params;
     SavedState st = save();
     push_floor_scope();
-    cur_ns_ = f->ns;
     Type* cls = f->cls ? f->cls : it->second.cls;
+    look_from(f->ns, cls);
     bind_template_params(cls->sd->bindings);
     enter_class_scope(cls);
-    cur_class_ = cls;
     this_var_ = nullptr;
     bool holds = trailing_constraint_holds(rp, params, f->pack_syms());
     pop_scope();
@@ -9590,13 +9583,12 @@ Expr* Parser::field_init(const Field& f, Type* cls) {
     pos_ = f.init_pos;
     no_gt_ = false;
     bool scoped = cls && cls->is_struct() && !(fn_ && fn_->cls && fn_->cls->sd == cls->sd);
-    Type* sv_init = init_class_;
     if (scoped) {
         floor_ = depth() + 1;
         push_scope();
-        cur_ns_ = cls->sd->ns;
-        enter_class_scope(cls);
+        look_from(cls->sd->ns, cls);
         init_class_ = cls;
+        enter_class_scope(cls);
     }
     SavedSite sv = enter_site(Site::Member, st.pos_, {});
     u32 sv_depth = field_init_depth_;
@@ -9608,7 +9600,6 @@ Expr* Parser::field_init(const Field& f, Type* cls) {
     pop_scope();
     field_init_depth_ = sv_depth, field_init_at_ = sv_at;
     leave_site(sv);
-    init_class_ = sv_init;
     if (scoped) pop_scope();
     restore(st);
     if (e->kind == ExprKind::InitList && e->args().empty() && f.ty->is_owning())

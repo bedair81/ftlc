@@ -2917,26 +2917,32 @@ Expr* Parser::default_arg(Func* f, u32 pos, SrcLoc use) {
     SavedState st = save();
     SavedSite sv = enter_site(f->is_ctor ? Site::Ctor : Site::Call, st.pos_, use);
     push_floor_scope();
-    cur_ns_ = f->ns;
-    if (f->lazy && !f->lazy->bindings.empty()) bind_template_params(f->lazy->bindings);
-    else if (auto it = lambda_dflt_bindings_.find(f); it != lambda_dflt_bindings_.end())
-        bind_template_params(it->second);
+    ThinVec<PlainPair<u32, TArg>> given;
+    if (f->lazy && !f->lazy->bindings.empty()) given = f->lazy->bindings;
+    else if (auto it = lambda_dflt_bindings_.find(f); it != lambda_dflt_bindings_.end()) given = it->second;
+    auto lambda = f->cls ? generic_lambdas_.find(f->cls->sd) : generic_lambdas_.end();
+    bool generic = lambda != generic_lambdas_.end();
+    generic ? bind_lambda_outer(lambda->second, given, true) : bind_template_params(given);
     usize end = pos + (toks_[pos].kind == Tok::Minus);
     Tok lit = toks_[end].kind;
     end += lit == Tok::LBrace && toks_[end + 1].kind == Tok::RBrace;
     bool names_nothing = (lit == Tok::IntLit || lit == Tok::FloatLit || lit == Tok::CharLit || lit == Tok::KwTrue
                           || lit == Tok::KwFalse || lit == Tok::KwNullptr || toks_[end].kind == Tok::RBrace)
         && (toks_[end + 1].kind == Tok::Comma || toks_[end + 1].kind == Tok::RParen);
-    bool keep = f->cls
-        || (!block_defaults_out_ && any_of(block_defaults_, [&](const BlockDefaults& b) { return b.f == f; }));
-    Type* lex = f->cls ? f->cls : keep ? nullptr : f->friend_of() ? f->friend_of() : f->hidden_in;
-    while (lex && lex->sd->is_closure && lex->sd->closure_of && lex->sd->closure_of->cls) lex = lex->sd->closure_of->cls;
+    bool in_block = !f->cls && !block_defaults_out_
+        && any_of(block_defaults_, [&](const BlockDefaults& b) { return b.f == f; });
+    Type* lex = generic || in_block ? nullptr : f->cls ? f->cls : f->friend_of() ? f->friend_of() : f->hidden_in;
+    const NameContext* from = lex && lex->sd->is_closure ? &closure_from_.at(lex->sd) : nullptr;
+    if (from && from->cur_class_) lex = from->cur_class_;
     if (lex) names_nothing ? class_scope_complete(lex) : enter_class_scope(lex);
-    if (lex != f->cls && f->cls && !names_nothing)
-        for (const StructDef::LocalName& n : f->cls->sd->local_names) declare(n.sym, EntryKind(n.kind), n.p, n.value, {});
-    if (lex || !keep) cur_class_ = lex, this_var_ = nullptr;
-    if (!keep) body_class_ = nullptr;
-    Override sv_fr(friend_class_, keep ? friend_class_ : nullptr), sv_init(init_class_, keep ? init_class_ : nullptr);
+    if (lex && f->cls && lex != f->cls && !names_nothing) enter_class_scope(f->cls);
+    if (in_block) {
+        cur_ns_ = f->ns;
+    } else {
+        if (from) look_from(*from), cur_class_ = lex; // the closure, if no class is around it
+        else if (!generic) look_from(f->ns, lex);
+        this_var_ = nullptr;
+    }
     auto it = dflt_params_.find(pos);
     bool params_scope = it != dflt_params_.end() && !f->inst_of && !(f->lazy && !f->lazy->bindings.empty());
     if (params_scope) push_scope();
