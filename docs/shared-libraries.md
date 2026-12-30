@@ -25,8 +25,8 @@ Numbers and pointers: up to 8 floating-point arguments and up to 15 others on Li
 `printf`-style functions (`curl_easy_setopt`) work too; on macOS they take up to 7 arguments after the fixed ones. On
 macOS, arguments after the eighth integer must each fall on an 8-byte boundary, as they do in `cblas_dgemm`.
 
-A call to a loaded function that takes or returns a struct or union by value (`div`, `ldiv`), `__int128`,
-`long double` (except on macOS) or a reference result ends the program with a message.
+A call to a loaded function that takes or returns a struct or union by value (`div`, `ldiv`), `__int128` or
+`long double` (except on macOS) ends the program with a message.
 
 ## Callbacks
 
@@ -52,10 +52,10 @@ Without it the library jumps to the small number and the program ends with SIGSE
 
 unless the program has a SIGSEGV handler of its own.
 
-A callback takes and returns what a call can. It cannot be variadic, and an exception that leaves it ends the program.
-If the library hands the pointer back, it is an address: it can be called, but does not compare equal to the
-function. `thread_local` objects work in it, also on a thread that the library made: their destructors run when it
-ends.
+A callback takes and returns what a call can, except that it cannot return a reference. It cannot be variadic, and an
+exception that leaves it ends the program. If the library hands the pointer back, it is an address: it can be called,
+but does not compare equal to the function. `thread_local` objects work in it, also on a thread that the library made:
+their destructors run when it ends.
 
 ## Two C libraries in one process
 

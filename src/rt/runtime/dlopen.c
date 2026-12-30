@@ -9,7 +9,7 @@ static void __ftl_dl_say(const char* s) {
 }
 __attribute__((noinline, cold)) void __ftl_foreign_bad_call(long fn) {
   if ((unsigned long)fn < 0x10000) return;
-  __ftl_dl_say("ftlc: a call to a loaded library's function whose type FTLC cannot pass to other compilers' code\n");
+  __ftl_dl_say("ftlc: a call to machine code or a library whose type FTLC cannot pass to other compilers' code\n");
   abort();
 }
 void __ftl_callback_prepare(long fn) {

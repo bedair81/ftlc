@@ -3981,7 +3981,7 @@ Expr* Parser::builtin_call(StringView name, SrcLoc loc) {
         if (f && f->kind == ExprKind::FuncRef) f = func_address(f->fn, loc);
         if (!f || f->ty->kind != TypeKind::Ptr || f->ty->mem_of || !f->ty->base || f->ty->base->kind != TypeKind::Func)
             fatal(loc, "'__builtin_ftl_callback' takes one pointer to a function");
-        fp_raw_.insert(sig_key(f->ty->base));
+        fp_raw_ = true;
         return callback_address(f, loc);
     }
     if (nullary("__builtin_ftl_glibc_bridge")) {

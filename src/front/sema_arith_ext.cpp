@@ -1051,7 +1051,7 @@ Expr* Parser::cast_full(Expr* e, Type* to, bool expl) {
         && e->ty->kind != TypeKind::Func && !(e->ty->kind == TypeKind::Ptr && e->ty->base
                                                && e->ty->base->kind == TypeKind::Func)
         && !null_ptr_const(e)) [[unlikely]] {
-        fp_raw_.insert(sig_key(to->base));
+        fp_raw_ = true;
         const Expr* v = e;
         while (v->kind == ExprKind::Cast) v = v->a;
         if (v->kind != ExprKind::Int || v->var || (v->ival > 0 && v->ty->kind == TypeKind::Ptr))

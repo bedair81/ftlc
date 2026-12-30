@@ -1554,7 +1554,7 @@ Func* Parser::foreign_call(const Type* fty) {
         }
     }
     bool wide = ints > 5;
-    if (floats > 8 || (wide && (ints > 15 || !loads_libraries()))) return nullptr;
+    if (floats > 8 || (wide && (ints > 15 || arch_info.arch == Arch::Wasm))) return nullptr;
     return runtime_func(wide ? "__ftl_fnptr_raw_wide" : "__ftl_fnptr_raw");
 }
 static Type* foreign_word(Type* t) {
@@ -1942,7 +1942,7 @@ bool Parser::build_fn_dispatchers() {
             return upcast(v, cls);
         };
         auto& cls = wrapper_users_[info.wrapper ? wrap_key(info.fty) : sk];
-        bool from_data = asm_code_addrs_ || loads_libraries() || fp_raw_.contains(sk);
+        bool from_data = asm_code_addrs_ || fp_raw_ || loads_libraries();
         bool data_other = data_in && any_of(fp_data_fns_, [&](Func* f) { return vt_key(visible_func_type(f)) != sk; });
         usize to_wide = open ? !fp_wide_fns_.empty() : data_other ? 2 + fp_data_fns_.size() : 0;
         if (info.built_fns == fns.size() && info.built_cls == cls.size() && info.built_raw == from_data
@@ -2041,7 +2041,7 @@ bool Parser::build_fn_dispatchers() {
         constexpr usize fp_table_min = 5;
         Func* raw_fn = nullptr;
         bool table = false;
-        if ((!info.wrapper || loads_libraries()) && !sret && !info.fty->variadic && info.fty->base->kind != TypeKind::Ref) {
+        if (!sret && !info.fty->variadic) {
             auto word = [](Type* t) { return t->kind == TypeKind::Ref ? !t->copy_in : t->is_scalar() && t->size <= 8; };
             bool raw = info.fty->base->kind == TypeKind::Void || word(info.fty->base);
             int ints = 0, floats = 0;
@@ -2050,7 +2050,7 @@ bool Parser::build_fn_dispatchers() {
                 ++(p->kind != TypeKind::Ref && p->is_float() ? floats : ints);
             }
             if (raw && from_data) raw_fn = foreign_call(info.fty);
-            raw &= ints <= 5 && floats <= 8;
+            raw &= ints <= 5 && floats <= 8 && info.fty->base->kind != TypeKind::Ref;
             i64 span = 0;
             for (Func* f : *all) span = max(span, func_ids_[f]);
             table = raw && !info.wrapper && all->size() >= fp_table_min && usize(span) <= 32 * all->size() + 256;
@@ -2096,7 +2096,7 @@ bool Parser::build_fn_dispatchers() {
         auto real_address = [&](Stmt* to) {
             if (raw_fn) to->list().push_back(fp_raw_test(raw_fn, fn_, info.fty->base, loc,
                                                          info.wrapper ? fn_->params[first - 1] : nullptr));
-            else if (loads_libraries())
+            else if (from_data)
                 to->list().push_back(expr_stmt(cast(call_func(runtime_func("__ftl_foreign_bad_call"),
                     {var_node(fn_->params[d->fp_id], long_type, loc)}, loc), void_type), loc));
         };

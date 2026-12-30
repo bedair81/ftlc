@@ -47,11 +47,17 @@ does not support gives one error (the few noted below throw at run time instead)
 - A function pointer holds a small number, not a code address. Assembly that calls through one, or puts one on a
   new stack as a return address (hand-written fiber switches), crashes. Call the function by name from a
   file-scope `asm` block (`call f`, `jmp f`); an `asm` statement inside a function cannot name it yet.
-- Machine code made at run time (a JIT) is callable through a cast pointer with up to 5 integer and 8
-  floating-point arguments and a word-sized or `void` result, not variadic.
+- Machine code made at run time (a JIT) is callable through a cast pointer with up to 15 integer and 8 floating-point
+  arguments. They must be integers, `float`, `double`, pointers or references of at most 8 bytes, the result one of
+  these or `void`, and the function not variadic. On macOS, arguments on the stack must also fall on an 8-byte boundary
+  (see [shared libraries](shared-libraries.md)). Any other such call ends the program with a message.
+  One cast from a data address to a function pointer, or a union that holds both, switches this on for the whole
+  program, also for a pointer that got its address in another way, such as `memcpy`. Without such a cast or union, a call
+  through a pointer that `memcpy` filled can return 0.
 - `musttail`: the call is a jump when all its arguments are passed in registers and nothing in the caller's frame can
   reach the callee (at `-O0` too on x86-64 and WebAssembly). Any other `musttail` call stays an ordinary call, with
-  a `-Wmusttail` warning that says why; GCC and Clang reject such a call.
+  a `-Wmusttail` warning that says why; GCC and Clang reject such a call. The warning can be missing for a call of
+  machine code made at run time with more than 5 integer arguments or an integer result of less than 8 bytes.
 
 ## Numbers
 

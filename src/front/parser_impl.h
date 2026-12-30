@@ -3579,7 +3579,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     usize fid_unit_start_ = 0;
     UnorderedMap<String, Vec<Func*>> addr_taken_;
     StringSet fp_open_;
-    StringSet fp_raw_;
+    bool fp_raw_ = false;  // a function pointer may hold an address that is not from this program
     UnorderedMap<String, Func*> foreign_calls_;
     bool fp_to_data_ = false;
     StringSet fp_vals_to_data_;

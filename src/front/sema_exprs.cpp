@@ -3096,9 +3096,8 @@ Expr* Parser::member(Expr* base, const Field& f, u32 off) {
         if (&o != &f && (u->sd->is_union || o.in_union) && !o.bit_width && o.ty
             && ((o.ty->kind == TypeKind::Ptr && !o.ty->mem_of && !(o.ty->base && o.ty->base->kind == TypeKind::Func))
                 || (o.ty->is_integer() && o.ty->size == f.ty->size))) {
-            String k = sig_key(f.ty->base);
-            fp_cast_from_[String()].insert(k);
-            fp_raw_.insert(std::move(k));
+            fp_cast_from_[String()].insert(sig_key(f.ty->base));
+            fp_raw_ = true;
             return;
         }
 }
