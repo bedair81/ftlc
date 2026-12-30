@@ -791,6 +791,32 @@ typedef __u32 __le32;
 typedef __u32 __be32;
 typedef __u64 __le64;
 typedef __u64 __be64;
+typedef int __kernel_key_t, __kernel_mqd_t, __kernel_pid_t, __kernel_ipc_pid_t, __kernel_daddr_t, __kernel_timer_t,
+    __kernel_clockid_t;
+typedef unsigned short __kernel_old_uid_t, __kernel_old_gid_t, __kernel_uid16_t, __kernel_gid16_t;
+typedef unsigned __kernel_mode_t, __kernel_uid_t, __kernel_gid_t, __kernel_uid32_t, __kernel_gid32_t, __poll_t;
+typedef long long __kernel_loff_t, __kernel_time64_t;
+typedef unsigned long long __kernel_uoff_t;
+typedef __u16 __sum16;
+typedef __u32 __wsum;
+typedef struct { unsigned long fds_bits[16]; } __kernel_fd_set;
+typedef void (*__kernel_sighandler_t)(int);
+typedef struct { int val[2]; } __kernel_fsid_t;
+typedef char* __kernel_caddr_t;
+typedef __int128 __s128;
+typedef unsigned __int128 __u128;
+typedef __kernel_ulong_t __kernel_ino_t;
+typedef __kernel_long_t __kernel_suseconds_t, __kernel_ptrdiff_t, __kernel_off_t, __kernel_old_time_t, __kernel_time_t,
+    __kernel_clock_t;
+typedef __u64 __aligned_u64;
+typedef __be64 __aligned_be64;
+typedef __le64 __aligned_le64;
+typedef __s64 __aligned_s64;
+#if defined(__x86_64__)
+typedef unsigned long __kernel_old_dev_t;
+#else
+typedef unsigned __kernel_old_dev_t;
+#endif
 struct sockaddr_nl { sa_family_t nl_family; unsigned short nl_pad; __u32 nl_pid, nl_groups; };
 struct sockaddr_alg { __u16 salg_family; __u8 salg_type[14]; __u32 salg_feat, salg_mask; __u8 salg_name[64]; };
 struct sockaddr_alg_new { __u16 salg_family; __u8 salg_type[14]; __u32 salg_feat, salg_mask; __u8 salg_name[]; };

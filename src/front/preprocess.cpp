@@ -7,6 +7,7 @@
 #include "version.h"
 #include "front/header_reads.h"
 #include "front/intarith.h"
+#include "front/kernel_headers.h"
 #include "front/lexer_raw.cpp"
 #include "front/ast.h"
 #include "front/listed_header_ints.h"
@@ -506,6 +507,7 @@ static bool atomic_builtin_name(StringView n) {
 static bool provided_linux_header(StringView n) {
 #if defined(FTL_OS_LINUX)
     static constexpr StringView names = " linux/input.h linux/input-event-codes.h linux/hidraw.h linux/capability.h"
+        " linux/seccomp.h linux/filter.h linux/bpf_common.h linux/audit.h linux/elf-em.h asm/posix_types.h"
         " linux/fiemap.h linux/aio_abi.h linux/mempolicy.h linux/taskstats.h linux/magic.h linux/netlink.h"
         " linux/rtnetlink.h linux/if_link.h linux/if_addr.h linux/neighbour.h linux/if.h linux/openat2.h"
         " linux/xattr.h linux/ioctl.h linux/types.h linux/version.h linux/landlock.h sys/xattr.h net/if.h"
@@ -1587,6 +1589,10 @@ static void header_gated_macros(I&& included, T&& text, F&& fn, N&& intm, bool u
         intm("LINUX_VERSION_PATCHLEVEL", 8);
         intm("LINUX_VERSION_SUBLEVEL", 12);
     }
+#if defined(FTL_OS_LINUX)
+    for (const auto& m : kernel_header_macros)
+        if (included(m.header)) text(m.text), fn(m.fn);
+#endif
     if (uapi && included("linux/landlock.h"))
         text("LANDLOCK_CREATE_RULESET_VERSION (1U << 0)\nLANDLOCK_ACCESS_FS_EXECUTE (1ULL << 0)\n"
              "LANDLOCK_ACCESS_FS_WRITE_FILE (1ULL << 1)\nLANDLOCK_ACCESS_FS_READ_FILE (1ULL << 2)\n"
@@ -1615,7 +1621,8 @@ static void header_gated_macros(I&& included, T&& text, F&& fn, N&& intm, bool u
              "PT_GETEVENTMSG PTRACE_GETEVENTMSG\nPT_GETSIGINFO PTRACE_GETSIGINFO\nPT_SETSIGINFO PTRACE_SETSIGINFO\n"
              "PTRACE_SEIZE PTRACE_SEIZE\n"
              "PTRACE_INTERRUPT PTRACE_INTERRUPT\nPTRACE_LISTEN PTRACE_LISTEN\n"
-             "PTRACE_GETSIGMASK PTRACE_GETSIGMASK\nPTRACE_SETSIGMASK PTRACE_SETSIGMASK\n");
+             "PTRACE_GETSIGMASK PTRACE_GETSIGMASK\nPTRACE_SETSIGMASK PTRACE_SETSIGMASK\n"
+             "PTRACE_SECCOMP_GET_FILTER PTRACE_SECCOMP_GET_FILTER\n");
 #if defined(FTL_ARCH_X64)
         text("PT_STEPBLOCK PTRACE_SINGLEBLOCK\n");
 #else
