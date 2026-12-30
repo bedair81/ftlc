@@ -1209,15 +1209,17 @@ Expr* Parser::flush_temps_slow(usize mark) {
     Expr* seq = nullptr;
     usize n_calls = exc_calls_.size();
     usize first = fn_exc_from(n_calls);
+    Vec<Expr*> rest;  // rest[j] destroys the first j temporaries, last first, and is a part of rest[j + 1]
     for (usize i = temps_.size(); i-- > mark;) {
         usize before = exc_calls_.size();
         seq = comma(seq, temp_destroy(temps_[i]));
         for (usize k = before; k < exc_calls_.size() && i > mark; ++k) {
             if (exc_calls_[k].fn != fn_) continue;
-            Expr* rest = nullptr;
             Override no_check(no_exc_check_, true);
-            for (usize j = i; j-- > mark;) rest = comma(rest, temp_destroy(temps_[j]));
-            if (rest) exc_calls_[k].call->b = comma(rest, exc_calls_[k].call->b);
+            if (rest.empty()) rest.push_back(nullptr);
+            while (rest.size() <= i - mark)
+                rest.push_back(comma(temp_destroy(temps_[mark + rest.size() - 1]), rest.back()));
+            if (Expr* r = rest[i - mark]) exc_calls_[k].call->b = comma(r, exc_calls_[k].call->b);
         }
     }
     exc_calls_.resize(n_calls);
@@ -1233,6 +1235,24 @@ Expr* Parser::flush_temps_slow(usize mark) {
         }
         return d;
     };
+    struct ElidedElem {
+        IlElem elem;
+        usize temp, arr;  // places in temps_; `arr` is SIZE_MAX when a later expression holds the list
+        Expr* destroy = nullptr;
+    };
+    Vec<ElidedElem> elided;
+    if (!il_elems_.empty()) {
+        UnorderedMap<const Var*, usize> at;
+        for (usize i = temps_.size(); i-- > mark;) at[temps_[i]] = i;
+        auto place = [&](const Var* v) {
+            auto it = at.find(v);
+            return it == at.end() ? SIZE_MAX : it->second;
+        };
+        for (usize e = il_elems_.size(); e-- > 0;)
+            if (usize ti = place(il_elems_[e].temp); ti != SIZE_MAX && !il_elems_[e].arr->dtor_flag())
+                if (usize ai = place(il_elems_[e].arr); ai != SIZE_MAX || contains(il_extended_, il_elems_[e].arr))
+                    elided.push_back({il_elems_[e], ti, ai});
+    }
     for (usize k = first; k < exc_calls_.size(); ++k) {
         ExcCall r = exc_calls_[k];
         if (r.fn == fn_) {
@@ -1243,19 +1263,12 @@ Expr* Parser::flush_temps_slow(usize mark) {
                 for (usize i = end; i-- > split;) d = comma(d, exc_temp(i));
                 Expr* after = nullptr;
                 for (usize i = split; i-- > mark;) after = comma(after, exc_temp(i));
-                for (usize e = il_elems_.size(); e-- > 0;) {
-                    const IlElem& x = il_elems_[e];
-                    auto at = [&](Var* v) {
-                        for (usize i = mark; i < temps_.size(); ++i)
-                            if (temps_[i] == v) return i;
-                        return SIZE_MAX;
-                    };
-                    usize ti = at(x.temp), ai = at(x.arr);
-                    bool after = ai != SIZE_MAX ? ai >= end : contains(il_extended_, x.arr);
-                    if (ti < end && after && !x.arr->dtor_flag() && (k < x.calls_from || k >= x.calls_to))
-                        d = comma(
-                            d, destroy_any(index(var_ref(x.arr, x.arr->loc), int_lit(x.k, long_type), x.arr->loc))
-                        );
+                for (ElidedElem& e : elided) {
+                    const IlElem& x = e.elem;
+                    if (e.temp >= end || e.arr < end || (k >= x.calls_from && k < x.calls_to)) continue;
+                    if (!e.destroy)
+                        e.destroy = destroy_any(index(var_ref(x.arr, x.arr->loc), int_lit(x.k, long_type), x.arr->loc));
+                    d = comma(d, e.destroy);
                 }
                 if (d) r.call->b = comma(d, r.call->b);
                 if (after && r.slot) *r.slot = *after;
@@ -2729,8 +2742,9 @@ void Parser::finish_local(const LocalDeclarator& ld) {
             : nullptr;
         usize elems_mark = live_.size();
         Vec<usize> starts = given ? elem_temp_starts(init->args()) : Vec<usize>{};
+        Var* built = nullptr;
         for (usize k = 0; k < given; ++k) {
-            if (k) track_constructed(seq, index(var_ref(v, dloc), int_lit(i64(k - 1), long_type), dloc), et, dloc);
+            track_built(seq, built, var_ref(v, dloc), i64(k), dloc);
             Expr* el = index(var_ref(v, dloc), int_lit(i64(k), long_type), dloc);
             Expr* a = init->args()[k];
             if (k && live_.size() > elems_mark)
@@ -2740,7 +2754,7 @@ void Parser::finish_local(const LocalDeclarator& ld) {
             }));
         }
         if (given && i64(given) < ty->count && needs_construction(et))
-            track_constructed(seq, index(var_ref(v, dloc), int_lit(i64(given - 1), long_type), dloc), et, dloc);
+            track_built(seq, built, var_ref(v, dloc), i64(given), dloc);
         if (ds.is_constexpr && seq) {
             bool ok = i64(given) == ty->count && const_eval_into(v, seq, v->data());
             ok ? void(v->const_agg = true) : constexpr_failed(name, dloc);
@@ -2767,10 +2781,11 @@ void Parser::finish_local(const LocalDeclarator& ld) {
         Var* v = declared();
         init = elide_elements(ty, init);
         Expr* seq = nullptr;
+        Var* built = nullptr;
         usize elems_mark = live_.size();
         for (usize k = 0; k < init->args().size(); ++k) {
             if (ty->base->is_owning()) check_owning_init(ty->base, init->args()[k], OwnInit::Copy);
-            if (k) track_constructed(seq, index(var_ref(v, dloc), int_lit(i64(k - 1), long_type), dloc), ty->base, dloc);
+            track_built(seq, built, var_ref(v, dloc), i64(k), dloc);
             add_elem_cleanup(init->args()[k], elems_mark);
             seq = comma(
                 seq,

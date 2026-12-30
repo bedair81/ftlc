@@ -8467,11 +8467,12 @@ Expr* Parser::init_array(Expr* m, Type* at, Expr* a, SrcLoc loc, bool copy_init,
         && at->count > i64(a->args().size());
     Expr* seq = zero_rest ? bin(ExprKind::Assign, at, m, mk(ExprKind::InitList, at, loc)) : nullptr;
     usize el_mark = live_.size();
+    Var* built = nullptr;
     for (usize k = 0; k < a->args().size(); ++k) {
         Expr* el = index(m, int_lit(i64(k), long_type), loc);
         Expr* v = a->args()[k];
         if (k) {
-            track_constructed(seq, index(m, int_lit(i64(k - 1), long_type), loc), et, loc);
+            track_built(seq, built, m, i64(k), loc);
             if (live_.size() > el_mark) add_elem_cleanup(v, el_mark);
         }
         if (et->is_class() && v->kind == ExprKind::InitList) {
@@ -8499,7 +8500,7 @@ Expr* Parser::init_array(Expr* m, Type* at, Expr* a, SrcLoc loc, bool copy_init,
         }
     }
     if (!a->args().empty() && at->count > i64(a->args().size()))
-        track_constructed(seq, index(m, int_lit(i64(a->args().size() - 1), long_type), loc), et, loc);
+        track_built(seq, built, m, i64(a->args().size()), loc);
     if (at->count > i64(a->args().size()) && !lv_comma) no_explicit_default(at->elem(), loc);
     if (!zero_rest) seq = comma(seq, array_rest(m, at, i64(a->args().size()), loc));
     live_.resize(min(live_.size(), el_mark));
@@ -9614,8 +9615,9 @@ Expr* Parser::new_expr(SrcLoc loc) {
                 return un(ExprKind::Deref, t, binary(ExprKind::Add, var_ref(p, loc), int_lit(i64(k), long_type), loc));
             };
             usize el_mark = arr_rel_mark != SIZE_MAX ? arr_rel_mark : live_.size();
+            Var* built = nullptr;
             for (usize k = 0; k < list->args().size(); ++k) {
-                if (k && t->is_class()) track_constructed(seq, elem(k - 1), t, loc);
+                track_built(seq, built, var_ref(p, loc), i64(k), loc);
                 Expr* el = elem(k);
                 Expr* a = list->args()[k];
                 if (exc_active_ && fn_ && !no_exc_check_)
@@ -9624,7 +9626,7 @@ Expr* Parser::new_expr(SrcLoc loc) {
             }
             if (pctor && !(n->kind == ExprKind::Int && n->ival <= i64(list->args().size()))) {
                 usize given = list->args().size();
-                if (t->is_class()) track_constructed(seq, elem(given - 1), t, loc);
+                track_built(seq, built, var_ref(p, loc), i64(given), loc);
                 Expr* more = binary(ExprKind::Gt, var_ref(pcnt, loc), int_lit(i64(given), long_type), loc);
                 Expr* rest = call(
                     array_helper(t, false),
@@ -9954,8 +9956,9 @@ Expr* Parser::array_new(Type* t, Expr* n, SrcLoc loc, Expr* list, bool zero, boo
     auto elem = [&](usize k) {
         return un(ExprKind::Deref, t, binary(ExprKind::Add, var_ref(p, loc), int_lit(i64(k), long_type), loc));
     };
+    Var* built = nullptr;
     for (usize k = 0; k < given; ++k) {
-        if (k && cls) track_constructed(seq, elem(k - 1), t, loc);
+        track_built(seq, built, var_ref(p, loc), i64(k), loc);
         Expr* el = elem(k);
         Expr* a = list->args()[k];
         if (exc_active_ && fn_ && !no_exc_check_)
@@ -9978,7 +9981,7 @@ Expr* Parser::array_new(Type* t, Expr* n, SrcLoc loc, Expr* list, bool zero, boo
             }
         if (il && !dflt) {
             for (i64 k = i64(given); k < n->ival; ++k) {
-                if (k) track_constructed(seq, elem(usize(k - 1)), t, loc);
+                track_built(seq, built, var_ref(p, loc), k, loc);
                 Expr* e = mk(ExprKind::InitList, void_type, loc);
                 seq = comma(seq, list_init(t, elem(usize(k)), e, loc));
             }
@@ -9986,7 +9989,7 @@ Expr* Parser::array_new(Type* t, Expr* n, SrcLoc loc, Expr* list, bool zero, boo
         }
     }
     if (cls && needs_construction(t) && !all_given) {
-        if (given) track_constructed(seq, elem(given - 1), t, loc);
+        track_built(seq, built, var_ref(p, loc), i64(given), loc);
         Expr* rest = call(
             array_helper(t, false),
             {binary(ExprKind::Add, var_ref(p, loc), int_lit(i64(given), long_type), loc),

@@ -553,8 +553,9 @@ Expr* Parser::class_array_init(Expr* arr, Expr* init, SrcLoc loc, bool dflt) {
     usize given = init ? init->args().size() : 0;
     Expr* seq = nullptr;
     usize mark = live_.size();
+    Var* built = nullptr;
     auto track_prev = [&](i64 k, Expr* a) {
-        track_constructed(seq, index(arr, int_lit(k - 1, long_type), loc), et, loc);
+        track_built(seq, built, arr, k, loc);
         if (a && live_.size() > mark)
             add_elem_cleanup(a, mark);
     };

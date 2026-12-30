@@ -4979,9 +4979,10 @@ Expr* Parser::default_construct_elements(Expr* arr, bool track, SrcLoc loc) {
     };
     Expr* seq = nullptr;
     usize elems_mark = live_.size();
+    Var* built = nullptr;
     for (i64 i = 0; i < n; ++i) {
         Vec<Expr*> none;
-        if (i && track) track_constructed(seq, elem(i - 1), et, loc);
+        if (track) track_built(seq, built, cast(addr_of(arr), ptr(et)), i, loc);
         usize tm = temps_.size();
         seq = comma(seq, element_full_expr(construct(et, elem(i), none, loc), tm));
     }
@@ -5306,10 +5307,11 @@ Expr* Parser::make_init_list(Type* il_ty, Expr* list, SrcLoc loc) {
             if (std::ranges::contains(cs, exc_calls_[k].call)) first_call = k;
     }
     Vec<usize> starts = dtor ? elem_temp_starts(list->args()) : Vec<usize>{};
+    Var* built = nullptr;
     for (i64 i = 0; i < n; ++i) {
         Expr* el = index(var_ref(arr, loc), int_lit(i, long_type), loc);
         Expr* a = list->args()[i];
-        if (i && dtor) track_constructed(seq, index(var_ref(arr, loc), int_lit(i - 1, long_type), loc), et, loc);
+        if (dtor) track_built(seq, built, var_ref(arr, loc), i, loc);
         if (dtor && et->is_class() && !is_init_list(et)
             && (a->kind == ExprKind::InitList || !a->ty->is_struct()
                 || (a->ty->sd != et->sd && !is_base_of(et, a->ty, nullptr)))) {
@@ -6344,14 +6346,14 @@ Expr* Parser::copy_array(Expr* dst, Expr* src, SrcLoc loc, bool construct, bool 
         return comma(seq, call(h, {d, s, int_lit(at->count, long_type)}, loc));
     }
     usize live_mark = live_.size();
+    Var* built = nullptr;
     for (i64 i = 0; i < at->count; ++i) {
         Expr* di = index(dst, int_lit(i, long_type), loc);
         Expr* vi = index(src, int_lit(i, long_type), loc);
         vi->xvalue = xv;
         if (part.src_const && !xv && et->is_class()) vi->ty = Types::qual(et, Type::cv_const);
         usize tm = temps_.size();
-        if (i && construct && et->elem()->is_class())
-            track_constructed(seq, index(dst, int_lit(i - 1, long_type), loc), et, loc);
+        if (construct) track_built(seq, built, dst, i, loc);
         if (et->is_class()) seq = comma(seq, element_full_expr(copy_into(di, vi, loc, construct, InitKind::Direct, part), tm));
         else if (et->kind == TypeKind::Array) seq = comma(seq, copy_array(di, vi, loc, construct, true, part));
         else if (xv && !(et->cv & Type::cv_const) && et->is_owning())

@@ -3709,6 +3709,10 @@ class Parser : TokenCursor, ParseState, SoftState {
     Vec<Var*> scope_vars(usize from = 0);
     bool bypass_ill_formed(Var* v, bool dtor);
     void track_constructed(Expr*& seq, Expr* obj, Type* t, SrcLoc loc, bool sub = false);
+    // Tracks the first `done` elements of `arr`, an array or a pointer to its first element, which is built one by one.
+    // `count` is the variable that holds their number, made by the first call. One entry covers all the elements, so
+    // the cleanup code of a throwing call does not grow with the array.
+    void track_built(Expr*& seq, Var*& count, Expr* arr, i64 done, SrcLoc loc);
     Vec<usize> elem_temp_starts(const Vec<Expr*>& args);
     void first_temp(Expr* e, const UnorderedMap<Var*, usize>& at, usize& m);
     Expr* build_before_later_temps(usize later, Vec<usize>& starts, const Function<Expr*()>& build);

@@ -6,19 +6,25 @@
 namespace Ftl {
 namespace {
 
+void Parser::track_built(Expr*& seq, Var*& count, Expr* arr, i64 done, SrcLoc loc) {
+    Type* et = arr->ty->base->elem();
+    if (!has_exc_ || !cxx() || !fn_ || !elem_needs_dtor(et) || !et->size || done <= 0) return;
+    Expr* n = int_lit(done * (arr->ty->base->size / et->size), long_type);
+    if (count) return void(seq = comma(seq, assign(var_ref(count, loc), n)));
+    Var* pv = new_temp(ptr(et), loc);
+    count = new_temp(long_type, loc);
+    seq = comma(seq, assign(var_ref(pv, loc), cast(arr->ty->kind == TypeKind::Array ? addr_of(arr) : arr, ptr(et))));
+    seq = comma(seq, assign(var_ref(count, loc), n));
+    LiveObj lo{pv, depth(), true};
+    lo.count = count;
+    live_.push_back(lo);
+}
+
 void Parser::track_constructed(Expr*& seq, Expr* obj, Type* t, SrcLoc loc, bool sub) {
     if (!has_exc_ || !cxx() || !fn_) return;
     if (t->kind == TypeKind::Array) {
-        Type* et = t->elem();
-        if (!elem_needs_dtor(et) || !et->size || t->count <= 0) return;
-        Var* pv = new_temp(ptr(et), loc);
-        Var* cnt = new_temp(long_type, loc);
-        seq = comma(seq, assign(var_ref(pv, loc), cast(addr_of(obj), ptr(et))));
-        seq = comma(seq, assign(var_ref(cnt, loc), int_lit(t->size / et->size, long_type)));
-        LiveObj lo{pv, depth(), true};
-        lo.count = cnt;
-        live_.push_back(lo);
-        return;
+        Var* count = nullptr;
+        return track_built(seq, count, obj, t->count, loc);
     }
     if (!elem_needs_dtor(t)) return;
     Var* pv = new_temp(ptr(t), loc);
