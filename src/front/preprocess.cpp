@@ -5,6 +5,7 @@
 #include <span>
 
 #include "version.h"
+#include "front/header_reads.h"
 #include "front/intarith.h"
 #include "front/lexer_raw.cpp"
 #include "front/ast.h"
@@ -514,6 +515,17 @@ static bool provided_linux_header(StringView n) {
     return false;
 #endif
 }
+// The headers that a system header reads, at any depth.
+Vec<StringView> header_includes(StringView n) {
+    Vec<StringView> all;
+    for (const auto& r : header_reads)
+        if (r.header == n)
+            for (StringView h : split(r.includes, ' ')) {
+                all.push_back(h);
+                for (StringView k : header_includes(h)) all.push_back(k);
+            }
+    return all;
+}
 bool builtin_header(StringView name, bool cxx, bool angled) {
     if (name.find_first_of("./") == StringView::npos)
         return cxx
@@ -921,7 +933,7 @@ static const char* header_int_gate(const HeaderInt* c) {
     };
     static constexpr const char* netlink
         = " linux/netlink.h linux/rtnetlink.h linux/genetlink.h linux/if_link.h linux/if_addr.h linux/neighbour.h ";
-    static constexpr const char* input = " linux/input.h linux/uinput.h linux/joystick.h ";
+    static constexpr const char* input = " linux/input.h ";
     static constexpr Gate gates[] = {{"HID", " linux/hidraw.h "}, {"CAP_", " linux/capability.h sys/capability.h "},
         {"_LINUX_CAP", " linux/capability.h sys/capability.h "}, {"FIEMAP_", " linux/fiemap.h "},
         {"IOCB_", " linux/aio_abi.h "}, {"MPOL_", " linux/mempolicy.h numaif.h "},
@@ -931,13 +943,13 @@ static const char* header_int_gate(const HeaderInt* c) {
         {"NTF_", " linux/neighbour.h linux/rtnetlink.h "}, {"NUD_", " linux/neighbour.h linux/rtnetlink.h "},
         {"IFF_LOWER_UP", " linux/if.h "}, {"IFF_DORMANT", " linux/if.h "}, {"IFF_ECHO", " linux/if.h "},
         {"IFF_", " net/if.h linux/if.h "}, {"IFHWADDRLEN", " net/if.h linux/if.h "},
-        {"SIOCETHTOOL", " linux/sockios.h "}, {"SIOC", " sys/ioctl.h linux/sockios.h linux/input.h linux/uinput.h "},
+        {"SIOCETHTOOL", " linux/sockios.h "}, {"SIOC", " linux/sockios.h sys/ioctl.h "},
         {"RT", " linux/rtnetlink.h "}, {"NETLINK_", netlink}, {"NL", netlink}, {"MAX_LINKS", netlink}, {"EVIOC", input},
         {"EV_VERSION", input}, {"FF_", input}, {"ID_", input}, {"MT_TOOL_", input}};
     StringView n = c->n;
     for (const Gate& g : gates)
         if (n.starts_with(g.prefix)) return g.headers;
-    return n.ends_with("_MAGIC") ? " linux/magic.h " : " linux/input.h linux/input-event-codes.h linux/uinput.h linux/joystick.h ";
+    return n.ends_with("_MAGIC") ? " linux/magic.h " : " linux/input.h linux/input-event-codes.h ";
 }
 const HeaderInt* find_header_int(StringView name) {
     if (name == "CHAR_MIN" || name == "CHAR_MAX") {
@@ -1570,11 +1582,12 @@ static void header_gated_macros(I&& included, T&& text, F&& fn, N&& intm, bool u
              "LANDLOCK_ACCESS_NET_CONNECT_TCP (1ULL << 1)\nLANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET (1ULL << 0)\n"
              "LANDLOCK_SCOPE_SIGNAL (1ULL << 1)\n");
 #if !defined(FTL_OS_MACOS)
-    bool joystick = uapi && included("linux/joystick.h"), input = joystick || (uapi && included("linux/input.h")),
+    bool joystick = uapi && included("linux/joystick.h"), input = uapi && included("linux/input.h"),
          hidraw = uapi && included("linux/hidraw.h");
-    if (included("sys/ioctl.h") || input || hidraw || (uapi && included("linux/ioctl.h"))) {
+    if (included("asm/ioctl.h") || hidraw) {
         text("_IOC_NONE 0U\n_IOC_WRITE 1U\n_IOC_READ 2U\n_IOC_NRBITS 8\n_IOC_TYPEBITS 8\n_IOC_SIZEBITS 14\n"
-             "_IOC_DIRBITS 2\n_IOC_NRSHIFT 0\n_IOC_TYPESHIFT 8\n_IOC_SIZESHIFT 16\n_IOC_DIRSHIFT 30\n");
+             "_IOC_DIRBITS 2\n_IOC_NRSHIFT 0\n_IOC_TYPESHIFT 8\n_IOC_SIZESHIFT 16\n_IOC_DIRSHIFT 30\n"
+             "_IOC_NRMASK 255\n_IOC_TYPEMASK 255\n_IOC_SIZEMASK 16383\n_IOC_DIRMASK 3\n");
         fn("_IOC(d, t, n, s) (((d) << 30) | ((t) << 8) | ((n) << 0) | ((s) << 16))\n_IO(t, n) _IOC(0U, (t), (n), 0)\n"
            "_IOR(t, n, s) _IOC(2U, (t), (n), sizeof(s))\n_IOW(t, n, s) _IOC(1U, (t), (n), sizeof(s))\n"
            "_IOWR(t, n, s) _IOC(3U, (t), (n), sizeof(s))\n_IOC_DIR(r) (((r) >> 30) & 3)\n"

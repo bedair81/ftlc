@@ -1,0 +1,64 @@
+// MIT License, see LICENSE
+// Copyright (c) 2026 Rysana, Inc.
+
+#pragma once
+
+#include "front/lexer.h"
+
+namespace Ftl {
+
+// The headers that a system header reads. With such a row the header shows the names of those headers too, so a gate
+// lists only the headers that define a name. These have no row, so a gate with the header that they read must list them
+// too:
+//   <signal.h> reads <unistd.h> only with _GNU_SOURCE. In C, read() without <unistd.h> would be no error anymore.
+//   <sys/auxv.h> reads <elf.h>, which has the names of <link.h> too here
+//   <sys/ioctl.h> reads <linux/sockios.h>, which has AF_VSOCK too here
+//   <sys/termios.h> reads <termios.h>, which has _POSIX_VDISABLE too here
+static constexpr struct { StringView header, includes; } header_reads[] = {
+    {"asm/ioctls.h", "linux/ioctl.h"},
+    {"asm/termios.h", "asm/ioctls.h"},
+    {"link.h", "elf.h"},
+    {"linux/input.h", "sys/ioctl.h"},
+    {"linux/ioctl.h", "asm/ioctl.h"},
+    {"linux/joystick.h", "linux/input.h"},
+    {"linux/perf_event.h", "linux/ioctl.h"},
+    {"linux/random.h", "linux/ioctl.h"},
+    {"linux/termios.h", "asm/termios.h"},
+    {"linux/uinput.h", "linux/input.h"},
+    {"sys/epoll.h", "sys/ioctl.h"},
+    {"sys/ioctl.h", "asm/ioctls.h"},
+#if defined(FTL_OS_LINUX)
+    // As in the headers of a Linux system.
+    {"argp.h", "stdio.h"},
+    {"arpa/nameser.h", "sys/param.h"},
+    {"csignal", "signal.h"},
+    {"cstdio", "stdio.h"},
+    {"ctime", "time.h"},
+    {"fcntl.h", "linux/falloc.h"},
+    {"fts.h", "sys/stat.h"},
+    {"ftw.h", "sys/stat.h"},
+    {"malloc.h", "stdio.h"},
+    {"mqueue.h", "fcntl.h"},
+    {"ndbm.h", "stdio.h time.h"},
+    {"pthread.h", "sched.h time.h"},
+    {"resolv.h", "stdio.h sys/param.h"},
+    {"spawn.h", "sched.h"},
+    {"stdio_ext.h", "stdio.h"},
+    {"sys/fcntl.h", "fcntl.h"},
+    {"sys/file.h", "fcntl.h"},
+    {"sys/mount.h", "linux/mount.h sys/ioctl.h"},
+    {"sys/mtio.h", "sys/ioctl.h"},
+    {"sys/param.h", "signal.h"},
+    {"sys/pidfd.h", "fcntl.h sys/ioctl.h"},
+    {"sys/prctl.h", "linux/prctl.h"},
+    {"sys/signal.h", "signal.h"},
+    {"sys/stat.h", "linux/stat.h"},
+    {"sys/timerfd.h", "time.h"},
+    {"sys/unistd.h", "unistd.h"},
+    {"sys/wait.h", "signal.h"},
+    {"threads.h", "time.h"},
+    {"wait.h", "sys/wait.h"},
+#endif
+};
+
+}

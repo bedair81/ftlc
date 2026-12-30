@@ -1325,6 +1325,7 @@ struct RawLexer {
         char close = *p == '<' ? '>' : '"';
         const char* s = ++p;
         while (p < end && *p != close && *p != '\n') ++p;
+        for (StringView h : header_includes(StringView(s, usize(p - s)))) out.includes.emplace_back(h);
         out.includes.emplace_back(s, p);
         drop_line();
     }

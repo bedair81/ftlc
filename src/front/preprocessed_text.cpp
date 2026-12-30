@@ -80,6 +80,9 @@ struct PreprocessedText {
             if (std::find(lx.includes.begin(), lx.includes.begin() + k, h)
                 != lx.includes.begin() + k)
                 continue;
+            // Not the headers that another one reads: this text, read again, could find the program's own file.
+            if (any_of(lx.includes, [&](const String& by) { return contains(header_includes(by), StringView(h)); }))
+                continue;
             out += "#include <" + h + ">\n";
             any = true;
         }

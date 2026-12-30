@@ -1769,6 +1769,8 @@ PreludeSelection prelude_selection(StringView src, TextScan* scanned, bool cxx) 
         StringView h = src.substr(a + 1, b - a - 1);
         if (h == "bits/stdc++.h") sel.all = true;
         if (seen.insert(h).second) sel.headers.push_back(h);
+        for (StringView k : Ftl::header_includes(h))
+            if (seen.insert(k).second) sel.headers.push_back(k);
         bool tg = h == "tgmath.h" || h == "ctgmath";
         if ((tg || h == "complex.h" || h == "ccomplex") && seen.insert("complex").second) sel.headers.push_back("complex");
         if (tg && seen.insert("cmath").second) sel.headers.push_back("cmath");
