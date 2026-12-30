@@ -3238,6 +3238,20 @@ class Parser : TokenCursor, ParseState, SoftState {
             ? read_of_line(line) : 0;
         return r && reads_have((*parse_setup.exact_reads)[tu_count_], r);
     }
+    // The unit and line of each block-scope `extern T X;`. It makes X a member of the enclosing namespace with external
+    // linkage, which a `const T X = v;` after it keeps.
+    UnorderedMap<u64, Vec<PlainPair<u32, u32>>> block_externs_;
+    usize block_externs_to_ = 0;  // where note_block_externs stopped, because a class can be read twice
+    void note_block_extern(u32 name, u32 line) {
+        block_externs_[u64{cur_ns_} << 32 | name].push_back({u32(tu_count_), line});
+    }
+    void note_block_externs(usize from);
+    bool block_extern_before(u32 name) const {
+        auto it = block_externs_.empty() ? block_externs_.end() : block_externs_.find(u64{cur_ns_} << 32 | name);
+        return it != block_externs_.end() && any_of(it->second, [&](PlainPair<u32, u32> e) {
+            return e.first == tu_count_ || (unit_has_read_of(e.second) && read_reached(read_of_line(e.second), true));
+        });
+    }
     bool pragma_weak(u32 name) const { return !lx_.weak_vars.empty() && lx_.weak_vars.contains(u64(tu_count_) << 32 | name); }
     void made_weak(const void* e);
     struct WeakLater { const void* e; SrcLoc loc; String name; };

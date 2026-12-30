@@ -1986,6 +1986,7 @@ Stmt* Parser::local_decl() {
                 declare(name, EntryKind::Func, df, 1, dloc);
         } else if (ds.is_extern) {
             need_decl(name);
+            if (cxx() && !in_pattern_ && !in_runtime()) note_block_extern(name, dloc.line);
             u32 gname = name;
             if (!lx_.asm_labels.empty() && !in_runtime())
                 if (auto it = lx_.asm_labels.find(u64{name} << 32 | dloc.line); it != lx_.asm_labels.end())

@@ -1858,6 +1858,33 @@ void Parser::skip_method_body() {
     }
 }
 
+// Notes what the tokens from 'from' to here declare extern. They are a body or a default argument, which may be read
+// after the definitions of those variables, or never.
+void Parser::note_block_externs(usize from) {
+    if (!cxx() || in_runtime() || in_pattern_ || class_inst_depth_) return;
+    if (from < block_externs_to_ || pos_ > prog_end_) return;
+    block_externs_to_ = pos_;
+    // Whether the parenthesis at 'k' holds the declared name, as in '(*const X)', '(C::*const X)' or 'const int (X)'.
+    auto holds_name = [&](usize k) {
+        Tok last = toks_[k - 1].kind;
+        usize j = k + 1;
+        while (toks_[j].kind == Tok::Ident && toks_[j + 1].kind == Tok::ColonColon) j += 2;
+        return toks_[j].kind == Tok::Star || toks_[j].kind == Tok::Amp
+            || (last != Tok::Ident && last != Tok::RParen && last != Tok::KwNoexcept);
+    };
+    for (usize i = from; i < pos_; ++i) {
+        if (toks_[i].kind != Tok::KwExtern) continue;
+        for (int angles = 0; ++i < pos_ && toks_[i].kind != Tok::Semi;) {
+            Tok next = toks_[i + 1].kind;
+            angles += angle_nesting(toks_[i].kind);
+            if (toks_[i].kind == Tok::LBrack || (toks_[i].kind == Tok::LParen && !holds_name(i))) i = closer(i);
+            else if (toks_[i].kind == Tok::Ident && !angles
+                     && (next == Tok::Semi || next == Tok::Comma || next == Tok::LBrack || next == Tok::RParen))
+                note_block_extern(toks_[i].sym, toks_[i].line);
+        }
+    }
+}
+
 void Parser::skip_declaration() {
     while (!is(Tok::LBrace) && !is(Tok::Semi) && !is(Tok::Eof)) {
         if (is(Tok::LParen)) skip_parens();
@@ -4356,6 +4383,7 @@ Type* Parser::declarator(Type* base, u32* name, Vec<Var*>* params, bool direct_i
                     if (is(Tok::Eof)) fatal(peek().loc(), "unterminated default argument");
                     next();
                 }
+                note_block_externs(dflt);
                 if (uneval && (params || fn_) && cxx()) {
                     Vec<Var*>& before = dflt_params_[dflt];
                     dflt_names = &before;
@@ -6852,9 +6880,10 @@ void Parser::top_level() {
         } else {
             auto declared_extern = [&] {
                 const Entry* e = lookup(name);
-                return e && e->kind == EntryKind::Var && e->depth == 0 && e->ns == cur_ns_ && !e->rt
-                    && !static_cast<Var*>(e->p)->has_init && !static_cast<Var*>(e->p)->header_static
-                    && !extern_reads_elsewhere(name);
+                return (e && e->kind == EntryKind::Var && e->depth == 0 && e->ns == cur_ns_ && !e->rt
+                        && !static_cast<Var*>(e->p)->has_init && !static_cast<Var*>(e->p)->header_static
+                        && !extern_reads_elsewhere(name))
+                    || block_extern_before(name);
             };
             decl_internal_ = depth() == 0
                 && ((ds.is_static && (ds.static_kw || !ds.is_tls)) || (cur_ns_ && !ds.is_extern && header_unnamed(dloc))

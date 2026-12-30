@@ -3102,7 +3102,9 @@ Type* Parser::class_body(Type* st, u32 name) {
                             f->lazy = arena().make<LazyBody>(pos_, params);
                             f->set_friend_of(st);
                         }
+                        usize body = pos_;
                         skip_braces();
+                        note_block_externs(body);
                     } else {
                         expect(Tok::Semi);
                     }
@@ -4466,7 +4468,9 @@ void Parser::member_tail_rest(Func* f, Vec<Var*>& params, bool listed) {
         || (is_ident(S_try) && (peek(1).kind == Tok::LBrace || peek(1).kind == Tok::Colon))) {
         f->lazy = f->req_pos ? arena().make<LazyBody>(pos_, params) : arena().make<LazyBody>(pos_, std::move(params));
         f->in_class = true;
+        usize body = pos_;
         skip_method_body();
+        note_block_externs(body);
         accept(Tok::Semi);
         return;
     }
