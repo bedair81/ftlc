@@ -2069,6 +2069,18 @@ bool Parser::string_ref_from_value(Type* t, Expr* v) {
         && !v->ty->is_string() && !v->ty->is_struct() && !in_runtime() && probe_convertible(v->ty, string_type);
 }
 
+// A cast to a function pointer: calls through type `t` can now reach functions of other types.
+void Parser::note_function_cast(Type* t, Expr* v) {
+    if (t->kind != TypeKind::Ptr || !t->base || t->base->kind != TypeKind::Func || t->mem_of || in_runtime()) return;
+    Type* from = v->kind == ExprKind::FuncRef ? ptr(visible_func_type(v->fn))
+        : v->ty->kind == TypeKind::Func   ? ptr(v->ty)
+                                          : v->ty;
+    if (!(from->kind == TypeKind::Ptr && from->base && from->base->kind == TypeKind::Func
+          && sig_key(from->base) == sig_key(t->base))
+        && !from->nullp && !null_ptr_const(v))
+        fp_open_.insert(sig_key(t->base));
+}
+
 Expr* Parser::finish_cast(Type* t, Expr* v, SrcLoc loc) {
     if (cxx() && t->kind == TypeKind::Ref && t->rref && v->is_lvalue() && same_type(Types::unqual(t->base), Types::unqual(v->ty))) {
         u8 vcv = (obj_const(v) ? Type::cv_const : 0) | (obj_vol(v) ? Type::cv_volatile : 0);
@@ -2084,15 +2096,7 @@ Expr* Parser::finish_cast(Type* t, Expr* v, SrcLoc loc) {
         fatal(v->loc, "invalid cast of a prvalue expression of type '{}' to type '{}'", Types::display(v->ty),
               Types::display(t));
     }
-    if (t->kind == TypeKind::Ptr && t->base && t->base->kind == TypeKind::Func && !t->mem_of && !in_runtime()) {
-        Type* from = v->kind == ExprKind::FuncRef ? ptr(visible_func_type(v->fn))
-            : v->ty->kind == TypeKind::Func   ? ptr(v->ty)
-                                              : v->ty;
-        if (!(from->kind == TypeKind::Ptr && from->base && from->base->kind == TypeKind::Func
-              && sig_key(from->base) == sig_key(t->base))
-            && !from->nullp && !null_ptr_const(v))
-            fp_open_.insert(sig_key(t->base));
-    }
+    note_function_cast(t, v);
     if (cxx() && t->is_vector() && v->ty->is_class()) return finish_named_cast("static_cast", t, v, loc);
     if (cxx() && string_ref_from_value(t, v)) return finish_named_cast("static_cast", t, v, loc);
     if (cxx() && t->is_class() && !is_i128(t)
@@ -5425,9 +5429,7 @@ Expr* Parser::finish_named_cast(StringView name, Type* ty, Expr* v, SrcLoc loc) 
         return deref(reinterpreted(cast(cast(addr_of(v), ptr(void_type)), ptr(qual(ty->base, ty->pcv))), v), loc);
     if (name == "reinterpret_cast" && cxx() && ty->is_ptr() && v->ty->is_ptr() && !ty->mem_of && ty->base->is_struct())
         return reinterpreted(cast(cast(rvalue(v), ptr(void_type)), ty), v);
-    if (name == "reinterpret_cast" && !in_runtime() && ty->kind == TypeKind::Ptr && ty->base && ty->base->kind == TypeKind::Func
-        && !ty->mem_of && v->kind == ExprKind::FuncRef && sig_key(visible_func_type(v->fn)) != sig_key(ty->base))
-        fp_open_.insert(sig_key(ty->base));
+    if (name == "reinterpret_cast") note_function_cast(ty, v);
     Expr* made = explicit_cast(v, ty);
     return name == "reinterpret_cast" && cxx() ? reinterpreted(made, v) : made;
 }

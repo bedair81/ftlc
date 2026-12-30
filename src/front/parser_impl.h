@@ -5314,6 +5314,7 @@ class Parser : TokenCursor, ParseState, SoftState {
         bool is_static;
     };
     Expr* finish_compound_literal(Type* t, Expr* list, const CompoundLiteralSyntax& syntax);
+    void note_function_cast(Type* t, Expr* v);
     Expr* finish_cast(Type* t, Expr* v, SrcLoc loc);
     struct AllocCallSyntax {
         SrcLoc loc;
