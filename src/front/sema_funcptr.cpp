@@ -5,6 +5,7 @@
 
 namespace Ftl {
 
+static Type* passed_type(Type* t) { return t->kind == TypeKind::Ref && t->copy_in ? t->base : t; }
 static int abi_kind(const Type* t) { return t->kind == TypeKind::Void ? 0 : t->is_float() ? 1 : t->is_scalar() ? 2 : 3; }
 
 static bool into_ret_slot(Expr* e, Type* rt) {
@@ -953,16 +954,79 @@ bool Parser::alias_thunk(Func* af, Func* tf, bool any_type) {
     return true;
 }
 
+bool Parser::has_integer_part(Type* t) const {
+    if (!t->size) return false;
+    t = t->elem();
+    if (is_sf(t) || is_vector_like(t) || is_intrinsic(t)) return false;
+    if (!t->is_struct()) return !t->is_float();
+    return any_of(t->sd->bases, [&](const BaseSpec& b) { return has_integer_part(b.ty); })
+        || any_of(t->sd->fields, [&](const Field& f) { return f.ty && has_integer_part(f.ty); });
+}
+static bool has_unaligned_part(const Type* t, u32 off) {
+    // A typedef can lower the alignment of a number, which does not change how it is passed.
+    if (off % (t->is_struct() || t->kind == TypeKind::Array ? t->align : t->size)) return true;
+    if (t->kind == TypeKind::Array) {
+        for (u32 i = 0; i < t->size; i += t->base->size)
+            if (has_unaligned_part(t->base, off + i)) return true;
+        return false;
+    }
+    return t->is_struct()
+        && (any_of(t->sd->bases, [&](const BaseSpec& b) { return has_unaligned_part(b.ty, off + b.offset); })
+            || any_of(t->sd->fields, [&](const Field& f) {
+                   return f.ty && !f.bit_width && has_unaligned_part(f.ty, off + f.offset);
+               }));
+}
+// Like abi_kind, for a parameter. x86-64 System V and AArch64 pass a small class as an integer if a part of it is not a
+// float or a vector, and a class that is not trivial for calls by address. x86-64 passes one with an unaligned part on
+// the stack.
+int Parser::abi_param_kind(Type* t) {
+    t = passed_type(t);
+    complete_lazy(t);
+    bool as_int = t->is_struct() && t->size <= 8 && has_integer_part(t) && trivial_for_calls(t)
+        && !(target_is_x64 && has_unaligned_part(t, 0));
+    return as_int ? 2 : abi_kind(t);
+}
+// Whether nothing has needed the class of a parameter to be complete, so that no call passes it.
+static bool has_lazy_param(const Type* f) {
+    return any_of(f->params, [](Type* t) { return passed_type(t)->is_struct() && passed_type(t)->sd->lazy; });
+}
+// Whether `f` has no definition and a parameter of a class that nothing has completed, so that no call reaches it.
+static bool never_callable(const Func* f, const Type* visible) {
+    return !f->body && !f->lazy && has_lazy_param(visible);
+}
+bool Parser::same_abi_param(Type* a, Type* b) {
+    int k = abi_param_kind(a);
+    return k != 3 && k == abi_param_kind(b);
+}
 Expr* Parser::abi_value(Expr* e, Type* to) {
+    to = passed_type(to);
+    SrcLoc loc = e->loc;
+    // Plain assignments move the bytes, because the class may have no copy constructor for this.
+    auto bytes_as = [&](Var* word, Type* t) {
+        return pun(un(ExprKind::Deref, t, cast(addr_of(var_ref(word, loc)), ptr(t))));
+    };
+    if (e->ty->is_struct()) {
+        Type* t = Types::unqual(e->ty);
+        Var* word = new_temp(long_type, loc);
+        Expr* zero = assign(var_ref(word, loc), int_lit(0, long_type, loc));
+        e = comma(comma(zero, bin(ExprKind::Assign, t, bytes_as(word, t), e)), var_ref(word, loc));
+    }
+    if (to->is_struct()) {
+        to = Types::unqual(to);
+        Var *word = new_temp(long_type, loc), *made = new_temp(to, loc);
+        made->prvalue = true;
+        Expr* set = assign(var_ref(word, loc), abi_value(e, long_type));
+        return comma(comma(set, bin(ExprKind::Assign, to, var_ref(made, loc), bytes_as(word, to))), var_ref(made, loc));
+    }
     return cast((to->kind == TypeKind::Ptr) != (e->ty->kind == TypeKind::Ptr) ? cast(e, long_type) : e, to);
 }
 Vec<Expr*> Parser::abi_args(ListRef<Type*> ps, usize from, const Vec<Expr*>& args, SrcLoc loc) {
     Vec<Expr*> out;
     usize next[4] = {};
     for (usize i = from; i < ps.size(); ++i) {
-        int c = abi_kind(ps[i]);
+        int c = abi_param_kind(ps[i]);
         usize& k = next[c];
-        while (k < args.size() && abi_kind(args[k]->ty) != c) ++k;
+        while (k < args.size() && abi_param_kind(args[k]->ty) != c) ++k;
         out.push_back(k < args.size() ? c == 3 ? cast(args[k], ps[i]) : abi_value(args[k], ps[i])
                                       : cast(int_lit(0, int_type, loc), ps[i]));
         k += k < args.size();
@@ -1486,13 +1550,12 @@ bool Parser::build_callable_manager() {
 }
 
 bool Parser::fp_words(const Type* t) {
-    auto word = [](const Type* p) { return p->is_scalar() && p->kind != TypeKind::Ref; };
     usize ints = 0, sses = 0;
-    for (const Type* p : t->params) {
-        if (!word(p)) return false;
+    for (Type* p : t->params) {
+        if (abi_param_kind(p) == 3) return false;
         ++(p->is_float() ? sses : ints);
     }
-    return (t->base->kind == TypeKind::Void || word(t->base)) && ints <= fp_wide_ints && sses <= fp_wide_sses;
+    return abi_kind(t->base) != 3 && ints <= fp_wide_ints && sses <= fp_wide_sses;
 }
 Expr* Parser::fp_wide_call(Expr* id, const Vec<Expr*>& args, bool sse, SrcLoc loc) {
     Func*& w = fp_wide_[sse];
@@ -1725,7 +1788,9 @@ bool Parser::build_fp_wide() {
         if (picked.contains(f) || !func_ids_.contains(f)) return;
         if (auto at = fp_wide_reach_.find(f); at == fp_wide_reach_.end() || at->second != f->ty) {
             Type* vt = visible_func_type(f);
-            if (vt->variadic || (f->cls && !f->is_static) || (f->ty->noproto && !f->body) || !fp_words(vt)) return;
+            if (vt->variadic || (f->cls && !f->is_static) || (f->ty->noproto && !f->body) || never_callable(f, vt)
+                || !fp_words(vt))
+                return;
             auto cf = fp_cast_fns_.find(f);
             if (!reaches_other(sig_key(vt), cf != fp_cast_fns_.end() ? &cf->second : nullptr, taken)) return;
             fp_wide_reach_[f] = f->ty;
@@ -1784,15 +1849,21 @@ bool Parser::build_fp_wide() {
 }
 
 bool Parser::fp_served(Type* from, Type* to) {
+    if (has_lazy_param(from) || has_lazy_param(to)) return false;
     if (from->variadic || to->variadic) return false;
     bool ok = from->params.size() == to->params.size() && same_result_kind(from, to);
     for (usize i = 0; ok && i < from->params.size(); ++i)
-        ok = abi_kind(from->params[i]) != 3 && abi_kind(from->params[i]) == abi_kind(to->params[i]);
+        ok = same_abi_param(from->params[i], to->params[i]);
     return ok || (fp_words(from) && fp_words(to));
 }
 
 void Parser::warn_fp_casts() {
+    static constexpr const char* fp_cast_rule =
+        "FTLC calls through a pointer of another function type only when both signatures take scalars, or classes of "
+        "at most 8 bytes that are passed in an integer register, and return a scalar: at most six integer and "
+        "eight floating-point arguments, not variadic";
     for (FpCastSite& s : fp_cast_sites_) {
+        if (has_lazy_param(s.to)) continue;
         String tk = sig_key(s.to);
         auto d = fp_dispatchers_.find("P:" + tk);
         if (s.from) {
@@ -1805,8 +1876,7 @@ void Parser::warn_fp_casts() {
                 return func_ids_.contains(f) && (!f->cls || f->is_static) && sig_key(vt) != tk && !fp_served(vt, s.to);
             });
             if (g == at->second.end()) continue;
-            diag_note("FTLC calls through a pointer of another function type only when both signatures are scalar: "
-                      "at most six integer and eight floating-point arguments, not variadic");
+            diag_note(fp_cast_rule);
             warning(Warn::FunctionPointerCast, s.loc,
                     "a call through this pointer does not reach '{}' (or another function of type '{}') in FTLC and "
                     "returns 0",
@@ -1815,12 +1885,12 @@ void Parser::warn_fp_casts() {
         }
         if (!s.fn) s.fn = func_of_id(s.id);
         if (d == fp_dispatchers_.end() || !d->second.user_call || !s.fn || !func_ids_.contains(s.fn)
+            || fp_served(visible_func_type(s.fn), s.to)
             || any_of(func_ids_, [&](const auto& g) {
                    return g.first->name == s.fn->name && sig_key(visible_func_type(g.first)) == tk;
                }))
             continue;
-        diag_note("FTLC calls through a pointer of another function type only when both signatures are scalar: "
-                  "at most six integer and eight floating-point arguments, not variadic");
+        diag_note(fp_cast_rule);
         warning(Warn::FunctionPointerCast, s.loc,
                 "a call through this pointer does not reach '{}' in FTLC and returns 0",
                 String(interner().name(s.fn->name)));
@@ -1874,19 +1944,24 @@ bool Parser::build_fn_dispatchers() {
                 cands_checked = false;
             }
             if (!cands_checked)
-                for (FpCand& c : fp_cands_)
-                    if (c.ty != c.f->ty) fp_cands_epoch_ += c.ty != nullptr, c.vt = visible_func_type(c.f), c.ty = c.f->ty;
+                for (FpCand& c : fp_cands_) {
+                    const bool retyped = c.ty != c.f->ty;
+                    if (!retyped && !c.uncallable) continue;
+                    if (retyped) fp_cands_epoch_ += c.ty != nullptr, c.vt = visible_func_type(c.f), c.ty = c.f->ty;
+                    const bool was = exchange(c.uncallable, never_callable(c.f, c.vt));
+                    fp_cands_epoch_ += was && !c.uncallable; // a later file defines it
+                }
             cands_checked = true;
             if (info.open_epoch != fp_cands_epoch_) info.open_fns.clear(), info.open_scanned = 0, info.open_epoch = fp_cands_epoch_;
             for (; info.open_scanned < fp_cands_.size(); ++info.open_scanned) {
                 Func* f = fp_cands_[info.open_scanned].f;
                 Type* vt = fp_cands_[info.open_scanned].vt;
-                if (vt->variadic || (f->cls && !f->is_static)) continue;
+                if (vt->variadic || (f->cls && !f->is_static) || fp_cands_[info.open_scanned].uncallable) continue;
                 usize n = vt->params.size(), m = info.fty->params.size();
                 bool ok = (info.noproto ? f->ty->params.size() == n : n == m)
                     && same_result_kind(vt, info.fty);
                 for (usize i = 0; ok && i < n; ++i)
-                    ok = abi_kind(vt->params[i]) != 3 && (i >= m || abi_kind(vt->params[i]) == abi_kind(info.fty->params[i]));
+                    ok = same_abi_param(vt->params[i], (i < m ? info.fty : vt)->params[i]);
                 if (!ok && !info.noproto) ok = vt_key(vt) == sk;
                 if (ok) info.open_fns.push_back(f);
             }

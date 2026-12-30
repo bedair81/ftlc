@@ -6273,6 +6273,20 @@ bool Parser::trivial_special_type(Type* t, int which) {
     Vec<const StructDef*> open;
     return trivial_copy(t, open, (SpecialMember)which);
 }
+// Itanium C++ ABI, 3.1.1: the destructor and every copy or move constructor that is not deleted are trivial, and one of
+// these constructors is not deleted. The parts of the class have to be so too: whether a constructor that is deleted
+// counts if a part makes it nontrivial depends on the compiler.
+bool Parser::trivial_for_calls(Type* t) {
+    t = t->elem();
+    if (!t->is_struct()) return true;
+    if (any_of(t->sd->bases, [&](const BaseSpec& b) { return !trivial_for_calls(b.ty); })
+        || any_of(t->sd->fields, [&](const Field& f) { return f.ty && !trivial_for_calls(f.ty); }))
+        return false;
+    bool no_copy = special_deleted(t, true, false), no_move = special_deleted(t, true, true);
+    return trivially_destructible(t) && !(no_copy && no_move)
+        && (no_copy || trivial_special_type(t, int(SpecialMember::CopyCtor)))
+        && (no_move || trivial_special_type(t, int(SpecialMember::MoveCtor)));
+}
 
 bool Parser::packable(Type* t) {
     t = t->elem();

@@ -1956,11 +1956,14 @@ class Parser : TokenCursor, ParseState, SoftState {
     bool alias_retyped(Type* a, Type* t);
     bool scalar_signature(const Type* f);
     bool alias_thunk(Func* af, Func* tf, bool any_type = false);
+    bool has_integer_part(Type* t) const;
+    int abi_param_kind(Type* t);
+    bool same_abi_param(Type* a, Type* b);
     Expr* abi_value(Expr* e, Type* to);
     Vec<Expr*> abi_args(ListRef<Type*> ps, usize from, const Vec<Expr*>& args, SrcLoc loc);
     Expr* abi_result(Expr* c, Type* want, SrcLoc loc);
     static constexpr usize fp_wide_ints = 6, fp_wide_sses = 8;
-    static bool fp_words(const Type* t);
+    bool fp_words(const Type* t);
     Expr* fp_wide_call(Expr* id, const Vec<Expr*>& args, bool sse, SrcLoc loc);
     Expr* fp_raw_call(Func* raw, Func* in, Type* rt, SrcLoc loc, const Var* skip = nullptr);
     Func* foreign_call(const Type* fty);
@@ -3566,6 +3569,7 @@ class Parser : TokenCursor, ParseState, SoftState {
         Func* f;
         Type* ty;
         Type* vt;
+        bool uncallable; // see never_callable
     };
     Vec<FpCand> fp_cands_;
     usize fp_cands_epoch_ = 0;
@@ -4866,6 +4870,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     bool needs_elem_helper(Type* et);
     bool trivial_copy_type(Type* t);
     bool trivial_special_type(Type* t, int which);
+    bool trivial_for_calls(Type* t);
     static bool pod_layout_type(Type* t);
     u32 base_extent(Type* b);
     bool packable(Type* t);
