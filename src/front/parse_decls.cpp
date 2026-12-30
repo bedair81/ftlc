@@ -194,6 +194,7 @@ bool Parser::is_type_start(usize k) const {
                 usize qe;
                 int q = qual_chain(k, &qe);
                 if (q < 0 || peek(qe).kind != Tok::Ident) return false;
+                if (usize len; ranges_name(qe, &len)) return is_type_start(qe);
                 if (peek(qe + 1).kind == Tok::KwAuto || decltype_auto_at(qe + 1)) return true;
                 if (peek(qe + 1).kind == Tok::Lt && is_concept_sym(peek(qe).sym))
                     if (usize e = concept_args_end(pos_ + qe + 1);
@@ -205,8 +206,6 @@ bool Parser::is_type_start(usize k) const {
             const Entry* e;
             usize rlen;
             bool qual = peek(k + 1).kind == Tok::ColonColon;
-            if (cxx() && qual)
-                if (u32 r = ranges_name(k, &rlen)) return names_type(lookup(r));
             if (cxx()) {
                 usize j = k;
                 while (peek(j).kind == Tok::Ident && peek(j + 1).kind == Tok::ColonColon) j += 2;
@@ -217,10 +216,12 @@ bool Parser::is_type_start(usize k) const {
                     if (usize e = concept_args_end(pos_ + j + 1); e && (peek(e - pos_).kind == Tok::KwAuto || decltype_auto_at(e - pos_)))
                         return true;
             }
+            if (cxx() && qual)
+                if (u32 r = ranges_name(k, &rlen)) return names_type(lookup(r));
             if (qual) {
                 usize qe;
                 int q = qual_chain(k, &qe);
-                if (q == -2 && ranges_name(qe, &rlen)) return is_type_start(qe);
+                if (ranges_name(qe, &rlen)) return is_type_start(qe);
                 if (q == -2 && peek(qe).kind == Tok::Ident) {
                     e = lookup_q(-2, peek(qe).sym);
                     if (e) return names_type(e) && !owning_value_member(e, qe);
@@ -739,7 +740,10 @@ DeclSpec Parser::decl_spec_impl(Type* base, bool is_const) {
                     if (base || longs || ints || is_unsigned || is_signed || saw_short) break;
                     bool scoped = peek(1).kind == Tok::ColonColon;
                     if (scoped && skip_qualifier()) continue;
-                    if (cxx() && scoped && ranges_rename()) continue;
+                    if (cxx() && scoped && ranges_rename()) {
+                        if (qual_ns != -1) qual_ns = qual_std;
+                        continue;
+                    }
                     if (qual_ns == -1 && !scoped) maybe_check_std_prefix();
                     e = qual_ns == -1 && looked && !scoped ? le : lookup_q(qual_ns, t.sym);
                     if (cxx() && scoped && e
@@ -4637,22 +4641,10 @@ Type* Parser::collapse_ref(Type* base, bool rref) {
 }
 
 void Parser::using_directive() {
-    if (cxx()) {
-        usize k = is_ident(S_std) && peek(1).kind == Tok::ColonColon ? 2 : 0;
-        const Entry* own = lookup(peek(k).sym);
-        bool lib = !own || (own->kind == EntryKind::Namespace && std_child_ns(u32(own->value)));
-        const char* pre = nullptr;
-        if (is_ident(S_views, k) && peek(k + 1).kind == Tok::Semi) pre = "__views_", k += 2;
-        else if (is_ident(S_ranges, k) && peek(k + 1).kind == Tok::Semi) pre = "__ranges_", k += 2;
-        else if (is_ident(S_ranges, k) && peek(k + 1).kind == Tok::ColonColon && is_ident(S_views, k + 2)
-                 && peek(k + 3).kind == Tok::Semi)
-            pre = "__views_", k += 4;
-        if (pre && lib) {
-            range_usings_.push_back({depth(), pre});
-            pos_ += k;
-            note_lookup_change();
-            return;
-        }
+    if (u32 lib = cxx() ? accept_ranges_namespace() : 0) {
+        range_usings_.push_back({depth(), ranges_prefix(lib)});
+        note_lookup_change();
+        return;
     }
     usize end;
     int q = qual_chain(0, &end);
@@ -4729,38 +4721,35 @@ bool Parser::using_enumerator(StructDef* cls) {
 
 void Parser::using_declaration() {
     if (using_enumerator(nullptr)) return;
-    {
-        usize k = is_ident(S_std) && peek(1).kind == Tok::ColonColon ? 2 : 0;
-        if (cxx() && is_ident(S_ranges, k) && peek(k + 1).kind == Tok::ColonColon && peek(k + 2).kind == Tok::Ident
-            && (peek(k + 3).kind == Tok::Semi || peek(k + 3).kind == Tok::Comma)) {
-            bool list = peek(k + 3).kind == Tok::Comma;
-            const Entry* own = lookup(peek(k).sym);
-            if (!own || (own->kind == EntryKind::Namespace && std_child_ns(u32(own->value)))) {
-                u32 sym = peek(k + 2).sym;
-                u32 mapped = interner().intern("__ranges_" + String(interner().name(sym)));
-                if (!lookup(mapped) && !is_concept_sym(mapped) && decl_open_ && pending(mapped))
-                    declare_pending(mapped);
-                const Entry* e = lookup(mapped);
-                if (e && e->kind == EntryKind::Template && static_cast<TemplateDef*>(e->p)->is_var) {
-                    Entry copy = *e;
-                    pos_ += k + 4;
-                    declare(sym, copy.kind, copy.p, copy.value, peek().loc());
-                    if (list) using_declaration();
-                    return;
-                }
-                if (!e && is_concept_sym(mapped)) {
-                    ConceptDef* alias = arena().make<ConceptDef>(*concept_defs_[mapped]);
-                    alias->ns = cur_ns_;
-                    add_concept(sym, alias);
-                    pos_ += k + 4;
-                    if (list) using_declaration();
-                    return;
-                }
+    if (cxx()) {
+        usize k = before_ranges_namespace();
+        if (ranges_path(k) == S_ranges && peek(k).kind == Tok::ColonColon && peek(k + 1).kind == Tok::Ident
+            && (peek(k + 2).kind == Tok::Semi || peek(k + 2).kind == Tok::Comma)) {
+            bool list = peek(k + 2).kind == Tok::Comma;
+            u32 sym = peek(k + 1).sym;
+            u32 mapped = interner().intern("__ranges_" + String(interner().name(sym)));
+            if (!lookup(mapped) && !is_concept_sym(mapped) && decl_open_ && pending(mapped))
+                declare_pending(mapped);
+            const Entry* e = lookup(mapped);
+            if (e && e->kind == EntryKind::Template && static_cast<TemplateDef*>(e->p)->is_var) {
+                Entry copy = *e;
+                pos_ += k + 3;
+                declare(sym, copy.kind, copy.p, copy.value, peek().loc());
+                if (list) using_declaration();
+                return;
+            }
+            if (!e && is_concept_sym(mapped)) {
+                ConceptDef* alias = arena().make<ConceptDef>(*concept_defs_[mapped]);
+                alias->ns = cur_ns_;
+                add_concept(sym, alias);
+                pos_ += k + 3;
+                if (list) using_declaration();
+                return;
             }
         }
     }
     if (cxx() && !in_runtime()) {
-        usize k = is_ident(S_std) && peek(1).kind == Tok::ColonColon ? 2 : 0, len = 0;
+        usize k = before_ranges_namespace(), len = 0;
         if (u32 mapped = ranges_name(k, &len);
             mapped && (peek(k + len + 1).kind == Tok::Semi || peek(k + len + 1).kind == Tok::Comma)) {
             bool list = peek(k + len + 1).kind == Tok::Comma;
@@ -5790,12 +5779,13 @@ bool Parser::import_decl() {
 }
 
 int Parser::namespace_alias_target() {
-    accept(Tok::ColonColon);
+    if (u32 lib = accept_ranges_namespace()) return int(std_child_ns_of(lib));
+    const bool global = accept(Tok::ColonColon);
     usize end;
-    int target = qual_chain(0, &end);
+    int target = qual_chain(0, &end, global ? 0 : qual_none);
     const Entry* t = nullptr;
     if (end == 0 || !is(Tok::Ident)) {
-        t = is(Tok::Ident) ? lookup(peek().sym) : nullptr;
+        t = !is(Tok::Ident) ? nullptr : global ? lookup_in(0, peek().sym) : lookup(peek().sym);
     } else {
         pos_ += end;
         t = lookup_q(target, peek().sym);
@@ -6239,7 +6229,7 @@ void Parser::top_level() {
             }
             SrcLoc name_at = toks_[pos_ - 1].loc();
             if (accept(Tok::Assign)) {
-                if (std_alias(n, false) || ranges_alias(n)) return;
+                if (std_alias(n, false)) return;
                 int target = namespace_alias_target();
                 if (target >= 0)
                     declare(n, EntryKind::Namespace, arena().make<u8>(), target, name_at);

@@ -4283,7 +4283,7 @@ Stmt* Parser::statement_inner() {
         next();
         u32 n = next().sym;
         next();
-        if (std_alias(n, true) || ranges_alias(n)) return mk_stmt(StmtKind::Empty, loc);
+        if (std_alias(n, true)) return mk_stmt(StmtKind::Empty, loc);
         int target = namespace_alias_target();
         if (target < 0) fatal(loc, "unknown namespace in alias");
         declare(n, EntryKind::Namespace, nullptr, target, loc);

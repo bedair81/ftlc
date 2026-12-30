@@ -3933,10 +3933,23 @@ class Parser : TokenCursor, ParseState, SoftState {
         rename_pos_ = pos_;
         peek_lim_ = 0;
     }
-    UnorderedMap<u32, String> range_aliases_;
     bool std_alias(u32 alias, bool block);
-    bool ranges_alias(u32 alias);
+    // S_ranges or S_views when the name at `at` stands for std::ranges or std::views, otherwise 0.
+    u32 ranges_namespace(usize at) const;
+    const Entry* namespace_at(usize at) const;
+    // The offset of such a name from here, behind its qualifiers.
+    usize before_ranges_namespace() const;
+    // Reads such a name and the `;` behind it, or nothing.
+    u32 accept_ranges_namespace();
+    // What the library's own names for the members of std::ranges or std::views start with.
+    static const char* ranges_prefix(u32 lib) { return lib == S_views ? "__views_" : "__ranges_"; }
+    // S_ranges or S_views when `k` is at such a name, which `ranges::views` is as well. Moves `k` behind it.
+    u32 ranges_path(usize& k) const;
+    // The ids of std::ranges and std::views, also those that the program opens to add to them.
     Vec<u32> std_ranges_ns_;
+    // What an alias of std::ranges or std::views stands for. It is made on first use, as std with the two in it.
+    u32 std_child_ns_of(u32 sym);
+    u32 alias_std_ns_ = 0;
     bool std_child_ns(u32 ns) const;
     u32 ranges_name(usize k, usize* len) const;
     [[gnu::noinline]] void range_using_rename();

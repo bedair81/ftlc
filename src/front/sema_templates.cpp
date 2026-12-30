@@ -2066,8 +2066,7 @@ TemplateDef* Parser::var_template_spec(TemplateDef* td) {
         if (c && c->is_struct() && c->sd)
             for (auto& [sym, nt] : c->sd->nested_templates)
                 if (sym == toks_[k].sym) member = nt;
-        bool ranges_q = k >= 2 && toks_[k - 1].kind == Tok::ColonColon && toks_[k - 2].kind == Tok::Ident
-            && toks_[k - 2].sym == S_ranges;
+        bool ranges_q = k >= 2 && toks_[k - 1].kind == Tok::ColonColon && ranges_namespace(k - 2) == S_ranges;
         bool in_ranges = cur_ns_ && nss_[cur_ns_].sym == S_ranges;
         if ((!e || e->kind != EntryKind::Template) && (ranges_q || in_ranges)) {
             u32 mapped = interner().intern("__ranges_" + String(interner().name(toks_[k].sym)));
@@ -8248,8 +8247,8 @@ String Parser::norm_text(usize from, usize to, const Vec<u32>& names, const Vec<
             TemplateDef* a = nullptr;
             u32 asym = t.sym;
             usize at = i, limit = 12;
-            if (t.sym == S_ranges && i + 3 < to && toks_[i + 1].kind == Tok::ColonColon && toks_[i + 2].kind == Tok::Ident
-                && toks_[i + 3].kind == Tok::Lt)
+            if (i + 3 < to && toks_[i + 1].kind == Tok::ColonColon && toks_[i + 2].kind == Tok::Ident
+                && toks_[i + 3].kind == Tok::Lt && ranges_namespace(i) == S_ranges)
                 if (i64 m = interner().find("__ranges_" + String(interner().name(toks_[i + 2].sym))); m >= 0)
                     asym = u32(m), at = i + 2, limit = 32;
             usize end = j == names.size() && at + 1 < to && toks_[at + 1].kind == Tok::Lt && norm_alias_depth_ < 8
@@ -8456,9 +8455,7 @@ void Parser::norm_defaults(const TemplateDef* ctd, Vec<String>& args) {
 }
 
 ConceptDef* Parser::constraint_concept_at(usize start, usize k) {
-    auto alias = k >= start + 2 ? range_aliases_.find(toks_[k - 2].sym) : range_aliases_.end();
-    if (k >= start + 2 && toks_[k - 2].kind == Tok::Ident
-        && (alias != range_aliases_.end() ? alias->second == "__ranges_" : toks_[k - 2].sym == S_ranges))
+    if (k >= start + 2 && ranges_namespace(k - 2) == S_ranges)
         if (u32 m = interner().intern("__ranges_" + String(interner().name(toks_[k].sym))); is_concept_sym(m))
             return concept_defs_[m];
     return concept_named(toks_[k].sym, k);
@@ -9033,7 +9030,8 @@ bool Parser::signature_may_fail(TemplateDef* td, const Vec<TArg>* args) {
                 break;
             }
             i64 rg = -1;
-            if (toks_[k + 1].kind == Tok::Lt && k > 1 && toks_[k - 1].kind == Tok::ColonColon && toks_[k - 2].sym == S_ranges)
+            if (toks_[k + 1].kind == Tok::Lt && k > 1 && toks_[k - 1].kind == Tok::ColonColon
+                && ranges_namespace(k - 2) == S_ranges)
                 rg = interner().find(String("__ranges_") + String(n));
             if ((rg >= 0 && alias_may_fail(u32(rg), qualifier_ns(k - 2, td->ns), 0, td->owner))
                 || (toks_[k + 1].kind == Tok::Lt && alias_may_fail(toks_[k].sym, qualifier_ns(k, td->ns), 0, qualifier_class(k, td->ns, td->owner)))

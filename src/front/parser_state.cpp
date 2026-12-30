@@ -254,23 +254,60 @@ bool Parser::std_alias(u32 alias, bool block) {
     return true;
 }
 
-bool Parser::ranges_alias(u32 alias) {
-    usize k = 0;
-    if (is_ident(S_std) && peek(1).kind == Tok::ColonColon) k = 2;
-    else if (const Entry* e = is(Tok::Ident) ? lookup(peek().sym) : nullptr;
-             e && e->kind == EntryKind::Namespace && !std_child_ns(u32(e->value)))
-        return false;
-    String pre;
-    if (is_ident(S_views, k))
-        pre = "__views_";
-    else if (is_ident(S_ranges, k)) {
-        pre = "__ranges_";
-        if (peek(k + 1).kind == Tok::ColonColon && is_ident(S_views, k + 2)) pre = "__views_";
-    } else
-        return false;
-    while (!accept(Tok::Semi)) next();
-    range_aliases_[alias] = pre;
-    return true;
+usize Parser::before_ranges_namespace() const {
+    usize k = is(Tok::ColonColon);
+    while (peek(k).kind == Tok::Ident && peek(k + 1).kind == Tok::ColonColon && !ranges_namespace(pos_ + k)) k += 2;
+    return k;
+}
+
+u32 Parser::accept_ranges_namespace() {
+    usize k = before_ranges_namespace();
+    u32 lib = ranges_path(k);
+    if (!lib || peek(k).kind != Tok::Semi) return 0;
+    pos_ += k + 1;
+    return lib;
+}
+
+const Entry* Parser::namespace_at(usize at) const {
+    const u32 s = toks_[at].sym;
+    if (toks_[at - 1].kind == Tok::ColonColon) {
+        if (toks_[at - 2].kind != Tok::Ident) return lookup_in(0, s);
+        if (const Entry* in = namespace_at(at - 2))
+            return in->kind == EntryKind::Namespace ? lookup_in(u32(in->value), s) : nullptr;
+    }
+    Override types(type_lookup_, true);
+    return lookup(s);
+}
+
+u32 Parser::ranges_namespace(usize at) const {
+    if (toks_[at].kind != Tok::Ident) return 0;
+    const u32 s = toks_[at].sym, own = s == S_ranges || s == S_views ? s : 0;
+    if (!own && !alias_std_ns_) return 0;
+    if (toks_[at - 1].kind == Tok::ColonColon && toks_[at - 2].kind == Tok::Ident && toks_[at - 2].sym == S_std)
+        return own;
+    const Entry* e = namespace_at(at);
+    if (!e) return own;
+    return e->kind == EntryKind::Namespace && std_child_ns(u32(e->value)) ? nss_[u32(e->value)].sym : 0;
+}
+
+u32 Parser::ranges_path(usize& k) const {
+    u32 lib = ranges_namespace(pos_ + k);
+    if (!lib) return 0;
+    ++k;
+    if (lib == S_ranges && peek(k).kind == Tok::ColonColon && is_ident(S_views, k + 1)) lib = S_views, k += 2;
+    return lib;
+}
+
+u32 Parser::std_child_ns_of(u32 sym) {
+    if (!alias_std_ns_) {
+        alias_std_ns_ = u32(nss_.size());
+        nss_.push_back({S_std, 0, false, false, {}, {}, {}});
+        for (u32 child : {S_ranges, S_views}) {
+            std_ranges_ns_.push_back(u32(nss_.size()));
+            nss_.push_back({child, alias_std_ns_, false, false, {}, {}, {}});
+        }
+    }
+    return alias_std_ns_ + (sym == S_ranges ? 1 : 2);
 }
 
 bool Parser::std_child_ns(u32 ns) const {
@@ -278,28 +315,12 @@ bool Parser::std_child_ns(u32 ns) const {
 }
 
 u32 Parser::ranges_name(usize k, usize* len) const {
-    u32 s = peek(k).sym;
-    if (peek(k).kind != Tok::Ident || peek(k + 1).kind != Tok::ColonColon) return 0;
-    auto alias = range_aliases_.find(s);
-    String prefix = alias != range_aliases_.end() ? alias->second
-        : is_ident(S_views, k)                    ? "__views_"
-        : is_ident(S_ranges, k)                   ? "__ranges_"
-                                                  : "";
-    if (prefix.empty()) return 0;
-    bool after_std = pos_ + k >= 2 && toks_[pos_ + k - 1].kind == Tok::ColonColon && toks_[pos_ + k - 2].sym == S_std
-        && toks_[pos_ + k - 2].kind == Tok::Ident;
-    if (const Entry* e = after_std ? nullptr : lookup(s); e && e->kind != EntryKind::Var
-        && !(e->kind == EntryKind::Namespace && std_child_ns(u32(e->value))))
-        return 0;
-    usize j = k + 2;
-    if (prefix == "__ranges_" && is_ident(S_views, j) && peek(j + 1).kind == Tok::ColonColon) {
-        prefix = "__views_";
-        j += 2;
-    }
-    if (peek(j).kind != Tok::Ident) return 0;
-    i64 m = interner().find(prefix + String(interner().name(peek(j).sym)));
+    usize j = k;
+    const u32 lib = peek(k + 1).kind == Tok::ColonColon ? ranges_path(j) : 0;
+    if (!lib || peek(j).kind != Tok::ColonColon || peek(++j).kind != Tok::Ident) return 0;
+    i64 m = interner().find(ranges_prefix(lib) + String(interner().name(peek(j).sym)));
     u32 mapped = m < 0 ? 0 : u32(m);
-    if (Tok nk = peek(j + 1).kind; prefix == "__ranges_" && nk != Tok::LParen && nk != Tok::Lt && nk != Tok::ColonColon) {
+    if (Tok nk = peek(j + 1).kind; lib == S_ranges && nk != Tok::LParen && nk != Tok::Lt && nk != Tok::ColonColon) {
         if (i64 o = interner().find("__ranges_obj_" + String(interner().name(peek(j).sym))); o >= 0) {
             u32 obj = u32(o);
             auto* self = const_cast<Parser*>(this);
@@ -544,8 +565,7 @@ int Parser::qual_chain_slow(usize k, usize* end, int ns) const {
                 }
         if (!e || e->kind != EntryKind::Namespace) break;
         if (ns == -2 && !e->rt && !e->in_std) break;
-        if (std_child_ns(u32(e->value)) && (is_ident(S_ranges, k) || is_ident(S_views, k))
-            && peek(k + 2).kind == Tok::Ident && !lookup_in(u32(e->value), peek(k + 2).sym))
+        if (std_child_ns(u32(e->value)) && peek(k + 2).kind == Tok::Ident && !lookup_in(u32(e->value), peek(k + 2).sym))
             break;
         ns = int(e->value);
         k += 2;

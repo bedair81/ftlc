@@ -3252,8 +3252,7 @@ Expr* Parser::primary_cxx_local() {
                                   : e->depth < field_init_depth_ || outside_member_fn(e, sym) || enum_hidden(e, sym));
         };
         if (((cur_class_ || friend_class_ || init_class_ || body_class_) && member_rules()) || (name_class(sym) & NameExpr)
-            || !range_usings_.empty() || !range_names_.empty()
-            || (!range_aliases_.empty() && range_aliases_.contains(sym)) || is_ident(S_bind))
+            || !range_usings_.empty() || !range_names_.empty() || is_ident(S_bind))
             return nullptr;
         if (verify_memos() && e->depth == 0) [[unlikely]] {
             straight_tok_ = &id;
@@ -4208,24 +4207,10 @@ Expr* Parser::primary_full() {
             return concept_id_expr(loc);
         }
     }
-    if (cxx() && !plain && peek().kind == Tok::Ident
-        && (is_ident(S_views) || is_ident(S_ranges)
-            || (!range_aliases_.empty() && range_aliases_.contains(peek().sym)))
-        && (!lookup(peek().sym) || lookup(peek().sym)->kind == EntryKind::Var
-            || (lookup(peek().sym)->kind == EntryKind::Namespace
-                && std_child_ns(u32(lookup(peek().sym)->value)))
-            || (qns == qual_std && !range_aliases_.contains(peek().sym)))
-        && peek(1).kind == Tok::ColonColon) {
-        String prefix = range_aliases_.contains(peek().sym) ? range_aliases_[peek().sym]
-            : is_ident(S_views)                             ? "__views_"
-                                                            : "__ranges_";
-        usize k = 2;
-        if (prefix == "__ranges_" && is_ident(S_views, 2)
-            && peek(3).kind == Tok::ColonColon) {
-            prefix = "__views_";
-            k = 4;
-        }
-        if (prefix == "__ranges_" && is_ident(S_to, k) && peek(k + 1).kind == Tok::Lt) {
+    if (usize k = 0, lib = cxx() && !plain && peek(1).kind == Tok::ColonColon ? ranges_path(k) : 0;
+        lib && peek(k).kind == Tok::ColonColon) {
+        ++k;
+        if (lib == S_ranges && is_ident(S_to, k) && peek(k + 1).kind == Tok::Lt) {
             usize j = k + 2;
             if (is_ident(S_std, j) && peek(j + 1).kind == Tok::ColonColon) j += 2;
             if (peek(j).kind == Tok::Ident && peek(j + 1).kind == Tok::Gt) {

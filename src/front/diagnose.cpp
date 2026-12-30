@@ -411,9 +411,7 @@ String Parser::not_a_type_name() const {
     if (peek().kind != Tok::Ident && peek().kind != Tok::ColonColon) return "";
     qual_chain(0, &end);
     if (peek(end).kind != Tok::Ident) return "";
-    if ((is_ident(S_ranges, end) || is_ident(S_views, end)) && peek(end + 1).kind == Tok::ColonColon
-        && peek(end + 2).kind == Tok::Ident)
-        end += 2;
+    if (usize k = end; ranges_path(k) && peek(k).kind == Tok::ColonColon && peek(k + 1).kind == Tok::Ident) end = k + 1;
     String name;
     usize from = pos_;
     while (from >= 2 && toks_[from - 1].kind == Tok::ColonColon && toks_[from - 2].kind == Tok::Ident) from -= 2;

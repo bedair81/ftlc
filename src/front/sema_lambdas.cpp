@@ -247,7 +247,7 @@ Expr* Parser::lambda_expr(SrcLoc loc) {
         for (u32 d = max<u32>(floor_, 1); defaults && d <= depth(); ++d)
             for (u32 sym : scopes_[d]) {
                 const Entry* e = lookup(sym);
-                if (!e || e->depth != d || e->kind == EntryKind::Func || e->kind == EntryKind::Namespace) continue;
+                if (!e || e->depth != d || e->kind == EntryKind::Func) continue;
                 void* p = e->p;
                 if (Var* v = e->kind == EntryKind::Var ? static_cast<Var*>(p) : nullptr) {
                     if (auto it = constexpr_image_of_.find(v); it != constexpr_image_of_.end()) p = it->second;
