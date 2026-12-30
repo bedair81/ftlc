@@ -466,6 +466,15 @@ static bool cxx_standard_header(StringView n) {
         "cstdbool", "ctgmath"};
     return any_of(names, [&](StringView h) { return n == h; });
 }
+// The headers that include <string>, and with it <stdio.h>, in libstdc++ for C++23.
+static constexpr const char* string_users[] = {"bits/stdc++.h", "barrier", "bitset", "ccomplex", "chrono", "codecvt",
+    "complex", "complex.h", "condition_variable", "ctgmath", "execution", "experimental/filesystem",
+    "experimental/iterator", "filesystem", "flat_map", "format", "fstream", "future", "generator", "iomanip", "ios",
+    "iostream", "istream", "iterator", "locale", "memory", "ostream", "print", "queue", "random", "ranges", "regex",
+    "spanstream", "sstream", "stack", "stacktrace", "stdexcept", "stop_token", "streambuf", "string", "strstream",
+    "syncstream", "system_error", "tgmath.h", "thread"};
+// <stdio.h> and the headers of glibc and gdbm that include it.
+static constexpr const char* stdio_readers[] = {"stdio.h", "argp.h", "malloc.h", "ndbm.h", "resolv.h", "stdio_ext.h"};
 bool gnu_type_trait_name(StringView name) {
     static const char* gnu[] = {"__has_nothrow_assign", "__has_nothrow_constructor", "__has_nothrow_copy",
         "__has_trivial_assign", "__has_trivial_constructor", "__has_trivial_copy", "__has_trivial_destructor",
@@ -1450,6 +1459,9 @@ const HeaderInt* pp_limit(u32 sym) {
 template <class I, class T, class F, class N>
 static void header_gated_macros(I&& included, T&& text, F&& fn, N&& intm, bool uapi) {
     if (included("libgen.h")) text("basename __xpg_basename\n");
+    if (any_of(stdio_readers, included)
+        || (lex_options.cxx && (included("cstdio") || any_of(string_users, included))))
+        text(target_os_macos ? "P_tmpdir \"/var/tmp/\"\n" : "P_tmpdir \"/tmp\"\n");
     if (included("glob.h"))
         text("GLOB_ERR 1\nGLOB_MARK 2\nGLOB_NOSORT 4\nGLOB_DOOFFS 8\nGLOB_NOCHECK 16\nGLOB_APPEND 32\n"
                     "GLOB_NOESCAPE 64\nGLOB_PERIOD 128\nGLOB_MAGCHAR 256\nGLOB_ALTDIRFUNC 512\nGLOB_BRACE 1024\n"
@@ -2470,12 +2482,8 @@ struct Preprocessor {
         if (!lex_options.optimize) int_macro("__NO_INLINE__", 1);
         if (macros.ldbl != ldbl_kind()) text_macros(x87_long_double ? gnu_ldbl_x87 : gnu_ldbl_double());
         auto included = [&](const char* h) { return std::ranges::contains(lx.includes, h); };
-        static constexpr const char* string_users[] = {"bits/stdc++.h", "barrier", "bitset", "chrono", "complex",
-            "condition_variable", "execution", "filesystem", "flat_map", "format", "fstream", "future", "generator",
-            "iomanip", "ios", "iostream", "istream", "iterator", "locale", "memory", "ostream", "print", "queue",
-            "random", "ranges", "regex", "spanstream", "sstream", "stack", "stacktrace", "stdexcept", "stop_token",
-            "streambuf", "string", "syncstream", "system_error", "thread", "version"};
-        if (lex_options.cxx && any_of(string_users, included)) int_macro("__cpp_lib_string_udls", 201304, true);
+        if (lex_options.cxx && (any_of(string_users, included) || included("version")))
+            int_macro("__cpp_lib_string_udls", 201304, true);
         if (lex_options.cxx && (included("stdbool.h") || included("cstdbool")))
             int_macro("__bool_true_false_are_defined", 1);
         if (lex_options.cxx && (included("signal.h") || included("csignal")))
