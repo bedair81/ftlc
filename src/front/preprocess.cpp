@@ -505,9 +505,11 @@ static bool atomic_builtin_name(StringView n) {
 }
 
 static bool provided_linux_header(StringView n) {
+    // Not <linux/io_uring.h>: it reads <linux/fs.h>, whose names are not all here.
 #if defined(FTL_OS_LINUX)
     static constexpr StringView names = " linux/input.h linux/input-event-codes.h linux/hidraw.h linux/capability.h"
         " linux/seccomp.h linux/filter.h linux/bpf_common.h linux/audit.h linux/elf-em.h asm/posix_types.h"
+        " linux/io_uring/zcrx.h linux/userfaultfd.h linux/time_types.h"
         " linux/fiemap.h linux/aio_abi.h linux/mempolicy.h linux/taskstats.h linux/magic.h linux/netlink.h"
         " linux/rtnetlink.h linux/if_link.h linux/if_addr.h linux/neighbour.h linux/if.h linux/openat2.h"
         " linux/xattr.h linux/ioctl.h linux/types.h linux/version.h linux/landlock.h sys/xattr.h net/if.h"

@@ -28,3 +28,230 @@ struct audit_rule_data {
   __u32 flags, action, field_count, mask[64], fields[64], values[64], fieldflags[64], buflen;
   char buf[];
 };
+
+//@section-cr linux/time_types.h
+struct __kernel_timespec { __kernel_time64_t tv_sec; long long tv_nsec; };
+struct __kernel_itimerspec { struct __kernel_timespec it_interval, it_value; };
+struct __kernel_old_timeval { __kernel_long_t tv_sec, tv_usec; };
+struct __kernel_old_timespec { __kernel_old_time_t tv_sec; __kernel_long_t tv_nsec; };
+struct __kernel_old_itimerval { struct __kernel_old_timeval it_interval, it_value; };
+struct __kernel_sock_timeval { __s64 tv_sec, tv_usec; };
+
+//@section-cr linux/io_uring/zcrx.h
+struct io_uring_zcrx_rqe { __u64 off; __u32 len, __pad; };
+struct io_uring_zcrx_cqe { __u64 off, __pad; };
+struct io_uring_zcrx_offsets { __u32 head, tail, rqes, __resv2; __u64 __resv[2]; };
+enum io_uring_zcrx_area_flags { IORING_ZCRX_AREA_DMABUF = 1 };
+struct io_uring_zcrx_area_reg { __u64 addr, len, rq_area_token; __u32 flags, dmabuf_fd; __u64 __resv2[2]; };
+enum zcrx_reg_flags { ZCRX_REG_IMPORT = 1, ZCRX_REG_NODEV };
+enum zcrx_features { ZCRX_FEATURE_RX_PAGE_SIZE = 1, ZCRX_FEATURE_EVENT };
+enum zcrx_event_type { ZCRX_EVENT_ALLOC_FAIL, ZCRX_EVENT_COPY, __ZCRX_EVENT_TYPE_LAST };
+enum zcrx_event_desc_flags { ZCRX_EVENT_DESC_FLAG_STATS = 1 };
+struct zcrx_stats { __u64 copy_count, copy_bytes; };
+struct zcrx_event_desc { __u64 user_data; __u32 type_mask, flags; __u64 stats_offset, __resv2[9]; };
+struct io_uring_zcrx_ifq_reg {
+  __u32 if_idx, if_rxq, rq_entries, flags;
+  __u64 area_ptr, region_ptr;
+  struct io_uring_zcrx_offsets offsets;
+  __u32 zcrx_id, rx_buf_len;
+  __u64 event_desc, __resv[2];
+};
+enum zcrx_ctrl_op {
+  ZCRX_CTRL_FLUSH_RQ, ZCRX_CTRL_EXPORT, ZCRX_CTRL_ARM_EVENT, ZCRX_CTRL_ADD_AREA, __ZCRX_CTRL_LAST
+};
+struct zcrx_ctrl_flush_rq { __u64 __resv[6]; };
+struct zcrx_ctrl_export { __u32 zcrx_fd, __resv1[11]; };
+struct zcrx_ctrl_arm_event { __u32 event_type, __resv[11]; };
+struct zcrx_ctrl_add_area { __u64 area_ptr, __resv[5]; };
+struct zcrx_ctrl {
+  __u32 zcrx_id, op;
+  __u64 __resv[2];
+  union {
+    struct zcrx_ctrl_export zc_export;
+    struct zcrx_ctrl_flush_rq zc_flush;
+    struct zcrx_ctrl_arm_event zc_arm_event;
+    struct zcrx_ctrl_add_area zc_area;
+  };
+};
+
+//@section-cr linux/io_uring.h
+struct io_uring_sqe {
+  __u8 opcode, flags;
+  __u16 ioprio;
+  __s32 fd;
+  union { __u64 off, addr2; struct { __u32 cmd_op, __pad1; }; };
+  union { __u64 addr, splice_off_in; struct { __u32 level, optname; }; };
+  __u32 len;
+  union {
+    __u32 rw_flags, fsync_flags;
+    __u16 poll_events;
+    __u32 poll32_events, sync_range_flags, msg_flags, timeout_flags, accept_flags, cancel_flags, open_flags;
+    __u32 statx_flags, fadvise_advice, splice_flags, rename_flags, unlink_flags, hardlink_flags, xattr_flags;
+    __u32 msg_ring_flags, uring_cmd_flags, waitid_flags, futex_flags, install_fd_flags, nop_flags, pipe_flags;
+  };
+  __u64 user_data;
+  union { __ftl_packed __u16 buf_index, buf_group; };
+  __u16 personality;
+  union {
+    __s32 splice_fd_in;
+    __u32 file_index, zcrx_ifq_idx, optlen;
+    struct { __u16 addr_len, __pad3[1]; };
+    struct { __u8 write_stream, __pad4[3]; };
+  };
+  union {
+    struct { __u64 addr3, __pad2[1]; };
+    struct { __u64 attr_ptr, attr_type_mask; };
+    __u64 optval;
+    __u8 cmd[0];
+  };
+};
+struct io_uring_attr_pi { __u16 flags, app_tag; __u32 len; __u64 addr, seed, rsvd; };
+enum io_uring_sqe_flags_bit {
+  IOSQE_FIXED_FILE_BIT, IOSQE_IO_DRAIN_BIT, IOSQE_IO_LINK_BIT, IOSQE_IO_HARDLINK_BIT, IOSQE_ASYNC_BIT,
+  IOSQE_BUFFER_SELECT_BIT, IOSQE_CQE_SKIP_SUCCESS_BIT
+};
+enum io_uring_op {
+  IORING_OP_NOP, IORING_OP_READV, IORING_OP_WRITEV, IORING_OP_FSYNC, IORING_OP_READ_FIXED, IORING_OP_WRITE_FIXED,
+  IORING_OP_POLL_ADD, IORING_OP_POLL_REMOVE, IORING_OP_SYNC_FILE_RANGE, IORING_OP_SENDMSG, IORING_OP_RECVMSG,
+  IORING_OP_TIMEOUT, IORING_OP_TIMEOUT_REMOVE, IORING_OP_ACCEPT, IORING_OP_ASYNC_CANCEL, IORING_OP_LINK_TIMEOUT,
+  IORING_OP_CONNECT, IORING_OP_FALLOCATE, IORING_OP_OPENAT, IORING_OP_CLOSE, IORING_OP_FILES_UPDATE, IORING_OP_STATX,
+  IORING_OP_READ, IORING_OP_WRITE, IORING_OP_FADVISE, IORING_OP_MADVISE, IORING_OP_SEND, IORING_OP_RECV,
+  IORING_OP_OPENAT2, IORING_OP_EPOLL_CTL, IORING_OP_SPLICE, IORING_OP_PROVIDE_BUFFERS, IORING_OP_REMOVE_BUFFERS,
+  IORING_OP_TEE, IORING_OP_SHUTDOWN, IORING_OP_RENAMEAT, IORING_OP_UNLINKAT, IORING_OP_MKDIRAT, IORING_OP_SYMLINKAT,
+  IORING_OP_LINKAT, IORING_OP_MSG_RING, IORING_OP_FSETXATTR, IORING_OP_SETXATTR, IORING_OP_FGETXATTR,
+  IORING_OP_GETXATTR, IORING_OP_SOCKET, IORING_OP_URING_CMD, IORING_OP_SEND_ZC, IORING_OP_SENDMSG_ZC,
+  IORING_OP_READ_MULTISHOT, IORING_OP_WAITID, IORING_OP_FUTEX_WAIT, IORING_OP_FUTEX_WAKE, IORING_OP_FUTEX_WAITV,
+  IORING_OP_FIXED_FD_INSTALL, IORING_OP_FTRUNCATE, IORING_OP_BIND, IORING_OP_LISTEN, IORING_OP_RECV_ZC,
+  IORING_OP_EPOLL_WAIT, IORING_OP_READV_FIXED, IORING_OP_WRITEV_FIXED, IORING_OP_PIPE, IORING_OP_NOP128,
+  IORING_OP_URING_CMD128, IORING_OP_LAST
+};
+enum io_uring_msg_ring_flags { IORING_MSG_DATA, IORING_MSG_SEND_FD };
+struct io_uring_cqe { __u64 user_data; __s32 res; __u32 flags; __u64 big_cqe[]; };
+struct io_sqring_offsets {
+  __u32 head, tail, ring_mask, ring_entries, flags, dropped, array, resv1;
+  __u64 user_addr;
+};
+struct io_cqring_offsets {
+  __u32 head, tail, ring_mask, ring_entries, overflow, cqes, flags, resv1;
+  __u64 user_addr;
+};
+struct io_uring_params {
+  __u32 sq_entries, cq_entries, flags, sq_thread_cpu, sq_thread_idle, features, wq_fd, resv[3];
+  struct io_sqring_offsets sq_off;
+  struct io_cqring_offsets cq_off;
+};
+enum io_uring_register_op {
+  IORING_REGISTER_BUFFERS, IORING_UNREGISTER_BUFFERS, IORING_REGISTER_FILES, IORING_UNREGISTER_FILES,
+  IORING_REGISTER_EVENTFD, IORING_UNREGISTER_EVENTFD, IORING_REGISTER_FILES_UPDATE, IORING_REGISTER_EVENTFD_ASYNC,
+  IORING_REGISTER_PROBE, IORING_REGISTER_PERSONALITY, IORING_UNREGISTER_PERSONALITY, IORING_REGISTER_RESTRICTIONS,
+  IORING_REGISTER_ENABLE_RINGS, IORING_REGISTER_FILES2, IORING_REGISTER_FILES_UPDATE2, IORING_REGISTER_BUFFERS2,
+  IORING_REGISTER_BUFFERS_UPDATE, IORING_REGISTER_IOWQ_AFF, IORING_UNREGISTER_IOWQ_AFF,
+  IORING_REGISTER_IOWQ_MAX_WORKERS, IORING_REGISTER_RING_FDS, IORING_UNREGISTER_RING_FDS, IORING_REGISTER_PBUF_RING,
+  IORING_UNREGISTER_PBUF_RING, IORING_REGISTER_SYNC_CANCEL, IORING_REGISTER_FILE_ALLOC_RANGE,
+  IORING_REGISTER_PBUF_STATUS, IORING_REGISTER_NAPI, IORING_UNREGISTER_NAPI, IORING_REGISTER_CLOCK,
+  IORING_REGISTER_CLONE_BUFFERS, IORING_REGISTER_SEND_MSG_RING, IORING_REGISTER_ZCRX_IFQ,
+  IORING_REGISTER_RESIZE_RINGS, IORING_REGISTER_MEM_REGION, IORING_REGISTER_QUERY, IORING_REGISTER_ZCRX_CTRL,
+  IORING_REGISTER_BPF_FILTER, IORING_REGISTER_LAST, IORING_REGISTER_USE_REGISTERED_RING = 0x80000000
+};
+enum io_wq_type { IO_WQ_BOUND, IO_WQ_UNBOUND };
+struct io_uring_files_update { __u32 offset, resv; __aligned_u64 fds; };
+enum { IORING_MEM_REGION_TYPE_USER = 1 };
+struct io_uring_region_desc { __u64 user_addr, size; __u32 flags, id; __u64 mmap_offset, __resv[4]; };
+enum { IORING_MEM_REGION_REG_WAIT_ARG = 1 };
+struct io_uring_mem_region_reg { __u64 region_uptr, flags, __resv[2]; };
+struct io_uring_rsrc_register { __u32 nr, flags; __u64 resv2; __aligned_u64 data, tags; };
+struct io_uring_rsrc_update { __u32 offset, resv; __aligned_u64 data; };
+struct io_uring_rsrc_update2 { __u32 offset, flags; __aligned_u64 data, tags; __u32 nr, resv2; };
+enum io_uring_rsrc_reg_flags { IORING_RSRC_UPDATE_EXTENDED = 2 };
+enum io_uring_regbuf_type {
+  IO_REGBUF_TYPE_EMPTY, IO_REGBUF_TYPE_UADDR, IO_REGBUF_TYPE_DMABUF, __IO_REGBUF_TYPE_MAX
+};
+struct io_uring_regbuf_desc {
+  __u32 type, flags;
+  __u64 size, uaddr;
+  __s32 dmabuf_fd, target_fd;
+  __u64 __resv[6];
+};
+struct io_uring_probe_op { __u8 op, resv; __u16 flags; __u32 resv2; };
+struct io_uring_probe { __u8 last_op, ops_len; __u16 resv; __u32 resv2[3]; struct io_uring_probe_op ops[]; };
+struct io_uring_restriction {
+  __u16 opcode;
+  union { __u8 register_op, sqe_op, sqe_flags; };
+  __u8 resv;
+  __u32 resv2[3];
+};
+struct io_uring_task_restriction {
+  __u16 flags, nr_res;
+  __u32 resv[3];
+  struct io_uring_restriction restrictions[0];
+};
+struct io_uring_clock_register { __u32 clockid, __resv[3]; };
+enum { IORING_REGISTER_SRC_REGISTERED = 1, IORING_REGISTER_DST_REPLACE };
+struct io_uring_clone_buffers { __u32 src_fd, flags, src_off, dst_off, nr, pad[3]; };
+struct io_uring_buf { __u64 addr; __u32 len; __u16 bid, resv; };
+struct io_uring_buf_ring {
+  union { struct { __u64 resv1; __u32 resv2; __u16 resv3, tail; }; struct io_uring_buf bufs[0]; };
+};
+enum io_uring_register_pbuf_ring_flags { IOU_PBUF_RING_MMAP = 1, IOU_PBUF_RING_INC };
+struct io_uring_buf_reg { __u64 ring_addr; __u32 ring_entries; __u16 bgid, flags; __u32 min_left, resv[5]; };
+struct io_uring_buf_status { __u32 buf_group, head, resv[8]; };
+enum io_uring_napi_op {
+  IO_URING_NAPI_REGISTER_OP, IO_URING_NAPI_STATIC_ADD_ID, IO_URING_NAPI_STATIC_DEL_ID
+};
+enum io_uring_napi_tracking_strategy {
+  IO_URING_NAPI_TRACKING_DYNAMIC, IO_URING_NAPI_TRACKING_STATIC, IO_URING_NAPI_TRACKING_INACTIVE = 255
+};
+struct io_uring_napi { __u32 busy_poll_to; __u8 prefer_busy_poll, opcode, pad[2]; __u32 op_param, resv; };
+enum io_uring_register_restriction_op {
+  IORING_RESTRICTION_REGISTER_OP, IORING_RESTRICTION_SQE_OP, IORING_RESTRICTION_SQE_FLAGS_ALLOWED,
+  IORING_RESTRICTION_SQE_FLAGS_REQUIRED, IORING_RESTRICTION_LAST
+};
+enum { IORING_REG_WAIT_TS = 1 };
+struct io_uring_reg_wait {
+  struct __kernel_timespec ts;
+  __u32 min_wait_usec, flags;
+  __u64 sigmask;
+  __u32 sigmask_sz, pad[3];
+  __u64 pad2[2];
+};
+struct io_uring_getevents_arg { __u64 sigmask; __u32 sigmask_sz, min_wait_usec; __u64 ts; };
+struct io_uring_sync_cancel_reg {
+  __u64 addr;
+  __s32 fd;
+  __u32 flags;
+  struct __kernel_timespec timeout;
+  __u8 opcode, pad[7];
+  __u64 pad2[3];
+};
+struct io_uring_file_index_range { __u32 off, len; __u64 resv; };
+struct io_uring_recvmsg_out { __u32 namelen, controllen, payloadlen, flags; };
+enum io_uring_socket_op {
+  SOCKET_URING_OP_SIOCINQ, SOCKET_URING_OP_SIOCOUTQ, SOCKET_URING_OP_GETSOCKOPT, SOCKET_URING_OP_SETSOCKOPT,
+  SOCKET_URING_OP_TX_TIMESTAMP, SOCKET_URING_OP_GETSOCKNAME
+};
+struct io_timespec { __u64 tv_sec, tv_nsec; };
+
+//@section-cr linux/userfaultfd.h
+struct uffd_msg {
+  __ftl_packed __u8 event, reserved1;
+  __u16 reserved2;
+  __u32 reserved3;
+  union {
+    struct { __u64 flags, address; union { __u32 ptid; } feat; } pagefault;
+    struct { __u32 ufd; } fork;
+    struct { __u64 from, to, len; } remap;
+    struct { __u64 start, end; } remove;
+    struct { __u64 reserved1, reserved2, reserved3; } reserved;
+  } arg;
+};
+struct uffdio_api { __u64 api, features, ioctls; };
+struct uffdio_range { __u64 start, len; };
+struct uffdio_register { struct uffdio_range range; __u64 mode, ioctls; };
+struct uffdio_copy { __u64 dst, src, len, mode; __s64 copy; };
+struct uffdio_zeropage { struct uffdio_range range; __u64 mode; __s64 zeropage; };
+struct uffdio_writeprotect { struct uffdio_range range; __u64 mode; };
+struct uffdio_continue { struct uffdio_range range; __u64 mode; __s64 mapped; };
+struct uffdio_poison { struct uffdio_range range; __u64 mode; __s64 updated; };
+struct uffdio_rwprotect { struct uffdio_range range; __u64 mode; };
+struct uffdio_move { __u64 dst, src, len, mode; __s64 move; };
+struct uffdio_set_mode { __u64 enable, disable; };
