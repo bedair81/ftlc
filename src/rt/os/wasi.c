@@ -1031,12 +1031,9 @@ int sigaction(int sig, const struct sigaction* act, struct sigaction* old) {
   unsigned long state = __ftl_wasi_sigstate[sig];
   if (act) {
     __sighandler_t h = act->sa_handler;
-    if ((act->sa_flags & 4) && h != SIG_DFL && h != SIG_IGN) {
+    if ((act->sa_flags & 4) && h != SIG_DFL && h != SIG_IGN)
       __ftl_sig_infos[sig] = (void*)act->sa_sigaction, __ftl_sig_actions[sig] = __ftl_sig_info;
-      h = (__sighandler_t)1L;
-    }
     __ftl_sig_set(sig, h, act->sa_flags, 0, &state, 0, 0);
-    if (act->sa_flags & 4) __ftl_sig_handlers[sig] = act->sa_handler;
   }
   if (old) {
     memset(old, 0, sizeof *old);

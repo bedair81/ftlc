@@ -5033,7 +5033,7 @@ Expr* Parser::primary_full() {
     if (name == "SIG_DFL" || name == "SIG_IGN" || name == "SIG_ERR")
         return int_lit(
             name == "SIG_DFL"       ? 0
-                : name == "SIG_IGN" ? -2
+                : name == "SIG_IGN" ? 1
                                     : -1,
             ptr(func(void_type, {int_type}, false)), loc
         );

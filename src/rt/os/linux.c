@@ -1028,16 +1028,13 @@ int sigaction(int sig, const struct sigaction* act, struct sigaction* old) {
   unsigned long kernel[4] = {0, 0, 0, 0};
   if (act) {
     __sighandler_t h = act->sa_handler;
-    if ((act->sa_flags & 4) && h != SIG_DFL && h != SIG_IGN) {
+    if ((act->sa_flags & 4) && h != SIG_DFL && h != SIG_IGN)
       __ftl_sig_infos[sig] = (void*)act->sa_sigaction, __ftl_sig_actions[sig] = __ftl_sig_info;
-      h = (__sighandler_t)1L;
-    }
     long r = __ftl_sig_set(sig, h, act->sa_flags, act->sa_mask.__bits[0], &kernel[0], 0, &kernel[3]);
     if (r < 0) {
       errno = (int)-r;
       return -1;
     }
-    if (act->sa_flags & 4) __ftl_sig_handlers[sig] = act->sa_handler;
   } else {
     long r = __builtin_syscall(__FTL_NR_rt_sigaction, sig, 0, (long)kernel, 8);
     if (r < 0) {
