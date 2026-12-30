@@ -505,11 +505,12 @@ static bool atomic_builtin_name(StringView n) {
 }
 
 static bool provided_linux_header(StringView n) {
-    // Not <linux/io_uring.h>: it reads <linux/fs.h>, whose names are not all here.
 #if defined(FTL_OS_LINUX)
     static constexpr StringView names = " linux/input.h linux/input-event-codes.h linux/hidraw.h linux/capability.h"
         " linux/seccomp.h linux/filter.h linux/bpf_common.h linux/audit.h linux/elf-em.h asm/posix_types.h"
-        " linux/io_uring/zcrx.h linux/userfaultfd.h linux/time_types.h"
+        " linux/io_uring/zcrx.h linux/userfaultfd.h linux/time_types.h linux/sched.h linux/utsname.h"
+        " linux/fs.h linux/limits.h linux/io_uring.h"
+        " linux/fscrypt.h"
         " linux/fiemap.h linux/aio_abi.h linux/mempolicy.h linux/taskstats.h linux/magic.h linux/netlink.h"
         " linux/rtnetlink.h linux/if_link.h linux/if_addr.h linux/neighbour.h linux/if.h linux/openat2.h"
         " linux/xattr.h linux/ioctl.h linux/types.h linux/version.h linux/landlock.h sys/xattr.h net/if.h"
@@ -1310,7 +1311,7 @@ const HeaderInt* find_header_int(StringView name) {
         {"CLONE_THREAD", 0x10000}, {"CLONE_UNTRACED", 0x800000}, {"FUTEX_CMP_REQUEUE", 4}, {"FUTEX_LOCK_PI", 6},
         {"FUTEX_REQUEUE", 3}, {"FUTEX_TRYLOCK_PI", 8}, {"FUTEX_UNLOCK_PI", 7}, {"FUTEX_WAKE_OP", 5},
         {"FUTEX_FD", 2}, {"FUTEX_WAIT_REQUEUE_PI", 11}, {"FUTEX_CMP_REQUEUE_PI", 12}, {"FUTEX_LOCK_PI2", 13},
-        {"FUTEX_CLOCK_REALTIME", 256}, {"FUTEX_CMD_MASK", -385}, {"FUTEX_REQUEUE_PRIVATE", 131},
+        {"FUTEX_CLOCK_REALTIME", 256}, {"FUTEX_CMD_MASK", -1921}, {"FUTEX_REQUEUE_PRIVATE", 131},
         {"FUTEX_CMP_REQUEUE_PRIVATE", 132}, {"FUTEX_WAKE_OP_PRIVATE", 133}, {"FUTEX_LOCK_PI_PRIVATE", 134},
         {"FUTEX_UNLOCK_PI_PRIVATE", 135}, {"FUTEX_TRYLOCK_PI_PRIVATE", 136}, {"FUTEX_WAIT_REQUEUE_PI_PRIVATE", 139},
         {"FUTEX_CMP_REQUEUE_PI_PRIVATE", 140}, {"FUTEX_LOCK_PI2_PRIVATE", 141}, {"FUTEX_WAITERS", 0x80000000, 'u'},

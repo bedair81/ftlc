@@ -2427,6 +2427,7 @@ struct Filter {
                              : h == "linux/if_addr.h"   ? " nlmsghdr rtattr ifaddrmsg "
                              : netlink                  ? " nlmsghdr "
                              : h == "linux/input.h"     ? " input_absinfo "
+                             : h == "linux/fscrypt.h"   ? " fscrypt_policy_v1 "
                                                         : "";
             for (StringView w : split(names, ' '))
                 if (!w.empty()) want_name(w);

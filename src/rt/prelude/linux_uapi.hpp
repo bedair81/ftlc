@@ -255,3 +255,97 @@ struct uffdio_poison { struct uffdio_range range; __u64 mode; __s64 updated; };
 struct uffdio_rwprotect { struct uffdio_range range; __u64 mode; };
 struct uffdio_move { __u64 dst, src, len, mode; __s64 move; };
 struct uffdio_set_mode { __u64 enable, disable; };
+
+//@section-cr linux/sched.h
+struct clone_args {
+  __aligned_u64 flags, pidfd, child_tid, parent_tid, exit_signal, stack, stack_size, tls, set_tid, set_tid_size;
+  __aligned_u64 cgroup;
+};
+
+//@section-cr linux/futex.h
+struct futex_waitv { __u64 val, uaddr; __u32 flags, __reserved; };
+struct robust_list { struct robust_list* next; };
+struct robust_list_head { struct robust_list list; long futex_offset; struct robust_list* list_op_pending; };
+
+//@section-cr linux/utsname.h
+struct oldold_utsname { char sysname[9], nodename[9], release[9], version[9], machine[9]; };
+struct old_utsname { char sysname[65], nodename[65], release[65], version[65], machine[65]; };
+struct new_utsname {
+  char sysname[65], nodename[65], release[65], version[65], machine[65], domainname[65];
+};
+
+//@section-cr linux/fs.h
+enum procfs_ino { PROCFS_ROOT_INO = 1 };
+struct file_clone_range { __s64 src_fd; __u64 src_offset, src_length, dest_offset; };
+struct fstrim_range { __u64 start, len, minlen; };
+struct fsuuid2 { __u8 len, uuid[16]; };
+struct fs_sysfs_path { __u8 len, name[128]; };
+struct logical_block_metadata_cap {
+  __u32 lbmd_flags;
+  __u16 lbmd_interval;
+  __u8 lbmd_size, lbmd_opaque_size, lbmd_opaque_offset, lbmd_pi_size, lbmd_pi_offset, lbmd_guard_tag_type;
+  __u8 lbmd_app_tag_size, lbmd_ref_tag_size, lbmd_storage_tag_size, pad;
+};
+struct file_dedupe_range_info {
+  __s64 dest_fd;
+  __u64 dest_offset, bytes_deduped;
+  __s32 status;
+  __u32 reserved;
+};
+struct file_dedupe_range {
+  __u64 src_offset, src_length;
+  __u16 dest_count, reserved1;
+  __u32 reserved2;
+  struct file_dedupe_range_info info[];
+};
+struct files_stat_struct { unsigned long nr_files, nr_free_files, max_files; };
+struct inodes_stat_t { long nr_inodes, nr_unused, dummy[5]; };
+struct fsxattr {
+  __u32 fsx_xflags, fsx_extsize, fsx_nextents, fsx_projid, fsx_cowextsize;
+  unsigned char fsx_pad[8];
+};
+struct file_attr { __u64 fa_xflags; __u32 fa_extsize, fa_nextents, fa_projid, fa_cowextsize; };
+typedef int __kernel_rwf_t;
+struct page_region { __u64 start, end, categories; };
+struct pm_scan_arg {
+  __u64 size, flags, start, end, walk_end, vec, vec_len, max_pages, category_inverted, category_mask;
+  __u64 category_anyof_mask, return_mask;
+};
+enum procmap_query_flags {
+  PROCMAP_QUERY_VMA_READABLE = 1, PROCMAP_QUERY_VMA_WRITABLE, PROCMAP_QUERY_VMA_EXECUTABLE = 4,
+  PROCMAP_QUERY_VMA_SHARED = 8, PROCMAP_QUERY_COVERING_OR_NEXT_VMA = 16, PROCMAP_QUERY_FILE_BACKED_VMA = 32
+};
+struct procmap_query {
+  __u64 size, query_flags, query_addr, vma_start, vma_end, vma_flags, vma_page_size, vma_offset, inode;
+  __u32 dev_major, dev_minor, vma_name_size, build_id_size;
+  __u64 vma_name_addr, build_id_addr;
+};
+
+//@section-cr linux/fscrypt.h
+struct fscrypt_policy_v1 {
+  __u8 version, contents_encryption_mode, filenames_encryption_mode, flags, master_key_descriptor[8];
+};
+struct fscrypt_key { __u32 mode; __u8 raw[64]; __u32 size; };
+struct fscrypt_policy_v2 {
+  __u8 version, contents_encryption_mode, filenames_encryption_mode, flags, log2_data_unit_size, __reserved[3];
+  __u8 master_key_identifier[16];
+};
+struct fscrypt_get_policy_ex_arg {
+  __u64 policy_size;
+  union { __u8 version; struct fscrypt_policy_v1 v1; struct fscrypt_policy_v2 v2; } policy;
+};
+struct fscrypt_key_specifier {
+  __u32 type, __reserved;
+  union { __u8 __reserved[32], descriptor[8], identifier[16]; } u;
+};
+struct fscrypt_provisioning_key_payload { __u32 type, flags; __u8 raw[]; };
+struct fscrypt_add_key_arg {
+  struct fscrypt_key_specifier key_spec;
+  __u32 raw_size, key_id, flags, __reserved[7];
+  __u8 raw[];
+};
+struct fscrypt_remove_key_arg { struct fscrypt_key_specifier key_spec; __u32 removal_status_flags, __reserved[5]; };
+struct fscrypt_get_key_status_arg {
+  struct fscrypt_key_specifier key_spec;
+  __u32 __reserved[6], status, status_flags, user_count, __out_reserved[13];
+};

@@ -30,6 +30,24 @@ static constexpr struct { const char *header, *text, *fn; } kernel_header_macros
         "AUDIT_WORD(nr) ((__u32)((nr) / 32))\nAUDIT_BIT(nr) (1U << ((nr) - AUDIT_WORD(nr) * 32))\n"
         "AUDIT_FEATURE_TO_MASK(x) (1 << ((x) & 31))\n"
         "audit_feature_valid(x) ((x) >= 0 && (x) <= AUDIT_LAST_FEATURE)\n"},
+    {"linux/futex.h",
+        "",
+        "FUTEX_OP(op, oparg, cmp, cmparg) ((((op) & 0xf) << 28) | (((cmp) & 0xf) << 24) | (((oparg) & 0xfff) << "
+        "12) | ((cmparg) & 0xfff))\n"},
+    {"linux/utsname.h",
+        "__OLD_UTS_LEN 8\n__NEW_UTS_LEN 64\n",
+        ""},
+    {"linux/limits.h",
+        // Not in listed_header_ints, whose names do not expand in the text and stay visible after #undef.
+        "PIPE_BUF 4096\n",
+        ""},
+    {"linux/fs.h",
+        "PROCFS_IOCTL_MAGIC 'f'\n",
+        ""},
+    {"linux/fscrypt.h",
+        "FSCRYPT_KEY_DESC_PREFIX \"fscrypt:\"\nFS_KEY_DESC_PREFIX FSCRYPT_KEY_DESC_PREFIX\n"
+        "fscrypt_policy fscrypt_policy_v1\n",
+        ""},
 };
 #endif
 
