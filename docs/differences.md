@@ -71,6 +71,10 @@ does not support gives one error (the few noted below throw at run time instead)
 
 - `rand()` is a PCG generator: seeded sequences differ from GCC's. Fast engines: `ftl::pcg32`, `ftl::pcg64`.
 - FTLC's own additions (`<ftl/debug.h>`, `<ftl/sha256.h>`, the PCG engines): [library additions](library.md).
+- In C, too, a glibc header defines its `_GNU_SOURCE` names (`CLONE_VM`, `SCHED_RESET_ON_FORK`) in a program that does
+  not define `_GNU_SOURCE`, so an `#ifndef` fallback for one of them is not used.
+- `#ifdef` does not see a constant whose struct, function or macros FTLC lacks (`SCHED_DEADLINE`, which comes with
+  `struct sched_attr`), nor most names of `<elf.h>`. They work as values.
 - A core of the library needs no `#include`: `std::string`, `std::vector`, `std::function`, `uint32_t`, `size_t` (in C too) compile without their headers, which GCC and Clang reject. The rest (`std::map`, `std::optional` ...) needs its header.
 - Seeded `<random>` distributions, `std::shuffle` and `std::sample` print other values than GCC's, also under `-fstrict-std`; the engines (`std::mt19937` ...), `std::seed_seq` and `std::generate_canonical` match.
 - `std::sort`, `std::partial_sort`, `std::nth_element` and the heap functions may leave equal elements (`-0.0` and `0.0`, records with equal keys) in another order than GCC, and make a different number of copies and moves.

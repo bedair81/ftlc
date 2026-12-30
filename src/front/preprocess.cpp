@@ -9,6 +9,7 @@
 #include "front/intarith.h"
 #include "front/lexer_raw.cpp"
 #include "front/ast.h"
+#include "front/listed_header_ints.h"
 
 namespace Ftl {
 inline int binary_precedence(Tok k, ExprKind& op) {
@@ -391,10 +392,9 @@ static constexpr HeaderInt arch_header_ints[] = {{"FE_INVALID", 1}, {"FE_DIVBYZE
     {"SYS_pkey_mprotect", 288}, {"SYS_pkey_alloc", 289}, {"SYS_pkey_free", 290}, {"SYS_io_pgetevents", 292},
     {"SYS_rseq", 293}, {"SYS_kexec_file_load", 294}, {"SYS_open_tree", 428}, {"SYS_move_mount", 429},
     {"SYS_fsopen", 430}, {"SYS_fsconfig", 431}, {"SYS_fsmount", 432}, {"SYS_fspick", 433}, {"SYS_clone3", 435},
-    {"SYS_openat2", 437}, {"SYS_pidfd_getfd", 438}, {"SYS_faccessat2", 439}, {"SYS_process_madvise", 440},
-    {"SYS_mount_setattr", 442}, {"SYS_quotactl_fd", 443}, {"SYS_landlock_create_ruleset", 444},
-    {"SYS_landlock_add_rule", 445}, {"SYS_landlock_restrict_self", 446}, {"SYS_memfd_secret", 447},
-    {"SYS_process_mrelease", 448}, {"SYS_futex_waitv", 449}, {"SYS_set_mempolicy_home_node", 450},
+    {"SYS_pidfd_getfd", 438}, {"SYS_faccessat2", 439}, {"SYS_process_madvise", 440}, {"SYS_mount_setattr", 442},
+    {"SYS_quotactl_fd", 443}, {"SYS_memfd_secret", 447}, {"SYS_process_mrelease", 448}, {"SYS_futex_waitv", 449},
+    {"SYS_set_mempolicy_home_node", 450},
     {"SYS_cachestat", 451}, {"SYS_fchmodat2", 452}, {"SYS_map_shadow_stack", 453}, {"SYS_futex_wake", 454},
     {"SYS_futex_wait", 455}, {"SYS_futex_requeue", 456}, {"SYS_statmount", 457}, {"SYS_listmount", 458},
     {"SYS_lsm_get_self_attr", 459}, {"SYS_lsm_set_self_attr", 460}, {"SYS_lsm_list_modules", 461},
@@ -926,6 +926,10 @@ static const char* header_int_gate(const HeaderInt* c) {
                " resolv.h sys/socket.h sys/socketvar.h ";
 #endif
     if (c >= gated_enumerators && c < std::end(gated_enumerators)) return "";
+    if (c >= listed_header_ints && c < std::end(listed_header_ints)) {
+        while (c->n[0] != ' ') --c;
+        return c->n;
+    }
     if (c < gated_header_ints || c >= std::end(gated_header_ints)) return nullptr;
     struct Gate {
         StringView prefix;
@@ -1306,7 +1310,7 @@ const HeaderInt* find_header_int(StringView name) {
         {"FUTEX_UNLOCK_PI_PRIVATE", 135}, {"FUTEX_TRYLOCK_PI_PRIVATE", 136}, {"FUTEX_WAIT_REQUEUE_PI_PRIVATE", 139},
         {"FUTEX_CMP_REQUEUE_PI_PRIVATE", 140}, {"FUTEX_LOCK_PI2_PRIVATE", 141}, {"FUTEX_WAITERS", 0x80000000, 'u'},
         {"FUTEX_OWNER_DIED", 0x40000000}, {"FUTEX_TID_MASK", 0x3fffffff},
-        {"POSIX_SPAWN_USEVFORK", 0x40}, {"SO_PASSCRED", 0x10}, {"ST_NOATIME", 0x400}, {"ST_NODEV", 4},
+        {"POSIX_SPAWN_USEVFORK", 0x40}, {"ST_NOATIME", 0x400}, {"ST_NODEV", 4},
         {"ST_NODIRATIME", 0x800}, {"ST_NOEXEC", 8}, {"ST_RELATIME", 0x1000}, {"ST_SYNCHRONOUS", 0x10},
         {"TIMER_ABSTIME", 1},
 #if defined(FTL_OS_LINUX)
@@ -1416,13 +1420,15 @@ const HeaderInt* find_header_int(StringView name) {
     constexpr usize common = sizeof header_ints / sizeof header_ints[0];
     constexpr usize arch = common + sizeof arch_header_ints / sizeof arch_header_ints[0];
     constexpr usize gated = arch + sizeof gated_header_ints / sizeof gated_header_ints[0];
-    constexpr usize count = gated + sizeof gated_enumerators / sizeof gated_enumerators[0];
+    constexpr usize listed = gated + std::size(listed_header_ints);
+    constexpr usize count = listed + sizeof gated_enumerators / sizeof gated_enumerators[0];
     static_assert(count < 65536);
     static constexpr auto entry = [](usize i) -> const HeaderInt& {
         return i < common ? header_ints[i]
             : i < arch    ? arch_header_ints[i - common]
             : i < gated   ? gated_header_ints[i - arch]
-                          : gated_enumerators[i - gated];
+            : i < listed  ? listed_header_ints[i - gated]
+                          : gated_enumerators[i - listed];
     };
     static constexpr auto bucket = [](StringView s) {
         usize n = s.size();
@@ -1430,16 +1436,25 @@ const HeaderInt* find_header_int(StringView name) {
     };
     struct Index {
         u16 head[2048] = {}, next[count] = {};
+        bool twice = false;
+    };
+    // A StringView would measure both names each time, which is too much for the constant evaluation of Clang.
+    static constexpr auto same = [](const char* a, const char* b) {
+        while (*a && *a == *b) ++a, ++b;
+        return *a == *b;
     };
     static constexpr Index idx = [] {
         Index x;
         for (usize i = count; i-- > 0;) {
-            usize b = bucket(StringView(entry(i).n));
+            StringView n = entry(i).n;
+            usize b = bucket(n);
+            for (usize k = x.head[b]; k && n[0] != ' '; k = x.next[k - 1]) x.twice |= same(entry(i).n, entry(k - 1).n);
             x.next[i] = x.head[b];
             x.head[b] = u16(i + 1);
         }
         return x;
     }();
+    static_assert(!idx.twice, "a name has two entries, and the lookup finds only the first");
     if (name.size() < 3) return nullptr;
     for (u16 i = idx.head[bucket(name)]; i; i = idx.next[i - 1])
         if (name == entry(i - 1).n) return &entry(i - 1);
