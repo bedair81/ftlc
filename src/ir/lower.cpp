@@ -776,7 +776,7 @@ class Lowerer {
                         {static_cast<u8>(i), u8(max<u32>(p->align, 8)), rp});
             }
         if (f->va) irf->params.push_back(Ty::I64);
-        irf->is_runtime = f->runtime;
+        irf->is_runtime = f->runtime && !(no_builtin && f->user_def);
         irf->c_runtime = f->c_runtime;
         irf->grows = f->runtime && f->name && (f->name == prog_.vec_grow[0] || f->name == prog_.vec_grow[1]);
         irf->vec_alloc = f->runtime && irf->name == "__ftl_vec_regrow_zeroed";

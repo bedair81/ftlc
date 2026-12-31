@@ -224,6 +224,7 @@ struct LinkFlags {
     bool common = false;
     bool frame_pointer = false;
     bool pie = false;
+    bool no_builtin = false;
 };
 
 struct Options {
@@ -442,6 +443,8 @@ constexpr Pair<const char*, const char*> help_topics[] = {
      "-fstrict-std\tgive libstdc++'s hash values and glibc's random\n"
      "\tnumber sequence (the standard leaves both open)\n"
      "-fno-gnuc-macros\tdo not define __GNUC__ and the other GCC macros\n"
+     "-fno-operator-names\tand, or, not and the like are ordinary names\n"
+     "-fno-builtin\tC: always call the program's own sqrt, strcmp ...\n"
      "-fcontracts\tC++26 contracts (experimental)\n"
      "-pthread\tdefine _REENTRANT (threads need nothing else)\n"},
     {"warnings",
@@ -874,7 +877,7 @@ Options parse_args(int argc, char** argv) {
     Options o;
     IsaState isa;
     if (argc < 2) help();
-    bool raw_diagnostics = false;
+    bool raw_diagnostics = false, operator_names = true;
     Vec<String> ignored_hardening;
     Vec<String> no_effect;
     auto note_no_effect = [&](const String& w) {
@@ -1032,7 +1035,8 @@ Options parse_args(int argc, char** argv) {
                  || f_switch("delete-null-pointer-checks", o.link.delete_null_checks) || f_switch("wrapv", o.link.wrapv)
                  || f_switch("strict-overflow", o.link.wrapv, false) || f_switch("rounding-math", o.link.rounding_math)
                  || f_switch("unsigned-char", o.link.unsigned_char) || f_switch("signed-char", o.link.unsigned_char, false)
-                 || f_switch("gnu89-inline", o.gnu89_inline)
+                 || f_switch("gnu89-inline", o.gnu89_inline) || f_switch("operator-names", operator_names)
+                 || f_switch("builtin", o.link.no_builtin, false)
                  || f_switch("common", o.link.common)) {
         } else if (a == "-fstack-protector" || a == "-fstack-protector-strong" || a == "-fstack-protector-all"
                    || a == "-fno-stack-protector") {
@@ -1047,6 +1051,7 @@ Options parse_args(int argc, char** argv) {
                 option_error("FTLC does not support '%s' on this target", a.c_str());
             o.link.glibc_bridge &= Ftl::target_has_glibc_bridge;
         } else if (a == "-fhardened") o.link.hardened = true;
+        else if (a.starts_with("-fno-builtin-")) o.link.no_builtin = true;
         else if (a.starts_with("-fsanitize") || a.starts_with("-fno-sanitize"))
             sanitize_option(a);
         else if (f_switch("trapv", trapv)) {
@@ -1410,6 +1415,9 @@ Options parse_args(int argc, char** argv) {
     if (o.pic)
         o.predefs.insert(0, std::format("#define __pic__ {0}\n#define __PIC__ {0}\n", int(o.pic))
                                 + (o.pie ? std::format("#define __pie__ {0}\n#define __PIE__ {0}\n", int(o.pie)) : ""));
+    if (!operator_names)
+        o.predefs.insert(0, "#undef and\n#undef and_eq\n#undef bitand\n#undef bitor\n#undef compl\n#undef not\n"
+                            "#undef not_eq\n#undef or\n#undef or_eq\n#undef xor\n#undef xor_eq\n");
     if (o.link.unsigned_char != !Ftl::arch_info.char_signed)
         o.predefs = (o.link.unsigned_char ? "#define __CHAR_UNSIGNED__ 1\n" : "#undef __CHAR_UNSIGNED__\n") + o.predefs;
     return o;
@@ -1951,7 +1959,7 @@ constexpr LinkFlagField link_flag_fields[] = {
     {"ssp", &LinkFlags::ssp, false},             {"sspstrong", &LinkFlags::ssp_strong, false},
     {"sspall", &LinkFlags::ssp_all, false},      {"hardened", &LinkFlags::hardened, false},
     {"common", &LinkFlags::common, false},       {"glibcbridge", &LinkFlags::glibc_bridge, false},
-    {"fp", &LinkFlags::frame_pointer, false},
+    {"fp", &LinkFlags::frame_pointer, false},    {"nobuiltin", &LinkFlags::no_builtin, false},
 };
 
 void code_flags(const Options& opt) {
@@ -3203,6 +3211,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
     Ftl::c_before_c23 = opt.c_before_c23;
     Ftl::c_stdc_version = opt.c_stdc_version;
     Ftl::gnu89_inline = opt.gnu89_inline;
+    Ftl::no_builtin = opt.link.no_builtin && (!cxx || mixed);
     Ftl::fcommon = opt.link.common, Ftl::unit_common = unit_common.empty() ? nullptr : &unit_common;
     Ftl::unit_contracts = unit_contracts.empty() ? nullptr : &unit_contracts;
     Ftl::macro_prefix_map = opt.macro_prefix_map;

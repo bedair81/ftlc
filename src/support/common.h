@@ -264,6 +264,7 @@ inline bool profiling = false;
 inline int stack_protector = 0;
 inline bool glibc_bridge = false;
 inline bool rounding_math = false;
+inline bool no_builtin = false;
 inline bool popcnt_insn = false;
 
 struct DebugEnv {

@@ -5639,6 +5639,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     mutable Vec<u8> builtin_class_;
     const Token* straight_tok_ = nullptr;
     static bool spec_name(u32 sym) { return name_class(sym) & (NameSpec | NameFixedInt); }
+    bool real_c_calls() const { return no_builtin && !cxx() && !in_runtime(); }
     bool builtin_name(u32 sym) const {
         if (sym >= builtin_class_.size()) builtin_class_.resize(usize(sym) + 1 + sym / 4, 0);
         u8& c = builtin_class_[sym];

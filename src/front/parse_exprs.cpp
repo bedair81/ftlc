@@ -3288,7 +3288,7 @@ Expr* Parser::primary_c_ident() {
         if (after == Tok::Lt) return nullptr;
         if (e->rt && !in_runtime() && rename_pos_ != pos_) [[unlikely]]
             c_undeclared_library_function(static_cast<Func*>(e->p), loc);
-        if (after == Tok::LParen && builtin_name(sym)) {
+        if (after == Tok::LParen && builtin_name(sym) && (rename_pos_ == pos_ || !real_c_calls())) {
             builtin_std_ = false;
             Expr* b = builtin_call(interner().name(sym), loc);
             builtin_std_ = false;

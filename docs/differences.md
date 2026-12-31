@@ -17,6 +17,14 @@ does not support gives one error (the few noted below throw at run time instead)
   provides (such as `<linux/input.h>`, `<linux/netlink.h>`, `<sys/xattr.h>`).
 - `-f` options are a fixed list: an unknown one is an error. `-ffast-math` has no effect.
 - `-fno-exceptions` and `-fno-rtti` have no effect.
+- `-fno-operator-names` makes `and`, `or`, `not` and the like ordinary names.
+- With `-fno-builtin`, calls in C files reach the function that the program defines, also when it is named like one of
+  the C library's, such as `sqrt` or `strcmp`; `abs`, `fabs`, `fmax` and `fmin` must be defined in a C file for that.
+  `isinf` stays the library's, and so do `fpclassify`, `isnormal`, `issubnormal` and `issignaling` of a `float` and, on
+  x86-64, `strtold`, the math functions for `long double`, and the functions that classify or compare one, except
+  `issubnormal`. The `__builtin_` form of a function that can be a call, such as `__builtin_fma`, reaches the program's
+  function too. FTLC expands others itself, such as those of `printf`, `sqrt`, `fabs`, `abs` and `ffs`. The option has
+  no effect in a C++ program without C files. `-fno-builtin-<name>` means the same as `-fno-builtin`.
 - Any `-mavx512*` flag enables AVX-512 F, BW, DQ and VL together.
 - Executables load at a fixed address on Linux unless linked with `-pie` (also `-static-pie`, `-Wl,-pie`), which
   makes a static PIE, loaded at a random address. `-fPIE` and `-fPIC` alone only define the macros. On Windows the

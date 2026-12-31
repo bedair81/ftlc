@@ -3151,7 +3151,7 @@ Expr* Parser::call_func(Func* f, Vec<Expr*> args, SrcLoc loc, bool obj_first) {
         if (target_os_windows && !in_runtime() && (n == "fork" || n == "vfork"))
             warning(Warn::Deprecated, loc, "'{}' is not available on {}: it fails with ENOSYS; use posix_spawn",
                     String(n), target_name());
-        if (n == "sprintf" || n == "snprintf" || n == "fprintf")
+        if (!real_c_calls() && (n == "sprintf" || n == "snprintf" || n == "fprintf"))
             if (Expr* e = sprintf_call(args, loc, n)) return e;
     }
     if (!deleted_convs_.empty() && deleted_convs_.contains(f)) deleted_call(f, loc, "conversion function");
