@@ -1788,7 +1788,8 @@ classify:
         if (float_rank(at) && float_rank(pt)) s.fp_conv = true, s.from = at, s.to = pt;
         return s;
     }
-    if (Type* pt = unref(q); cxx() && a->kind != ExprKind::InitList && (at->is_struct() || pt->is_struct())) {
+    if (Type* pt = unref(q); cxx() && a->kind != ExprKind::InitList && (at->is_struct() || pt->is_struct())
+        && !at->mem_of && !pt->mem_of) {
         bool by_value = q->kind != TypeKind::Ref || q->copy_in || q->rref || (q->pcv & Type::cv_const);
         bool ai = is_i128(at), pi = is_i128(pt);
         if (ai && !pi && !pt->is_enum && (pt->is_arith() || pt->kind == TypeKind::Bool)) return by_value ? as_temp(seq(ConvSeq::Standard, ConvSeq::Conversion)) : bad;
@@ -2086,6 +2087,7 @@ class_ref:
         if (at->nullp || (zero_literal(a) && !at->mem_of)) return seq(ConvSeq::Standard, ConvSeq::Conversion, at->is_arith() ? Arith : Plain);
         if (at->is_class()) return !std_only && has_conversions(at) ? seq(ConvSeq::User, ConvSeq::Exact, ConvFn) : bad;
         if (!at->mem_of || at->kind == TypeKind::Ptr) return bad;
+        if (at->base->cv & ~q->base->cv) return bad;
         if (!same_type(at->base, q->base))
             return at->mem_of->sd == q->mem_of->sd && qual_converts(at, q) ? seq(ConvSeq::Standard, ConvSeq::Exact) : bad;
         return at->mem_of->sd == q->mem_of->sd || mem_ptr_base(at->mem_of, q->mem_of) ? seq(ConvSeq::Standard, ConvSeq::Exact, Arith) : bad;
@@ -2107,6 +2109,8 @@ class_ref:
         return seq(ConvSeq::Standard, at->kind == q->kind && at->chr == q->chr && at->alt == q->alt ? ConvSeq::Exact : ConvSeq::Conversion, Ordering);
     }
     if (q->is_ptr()) {
+        if (cxx() && at->is_class())
+            return !std_only && has_conversions(at) ? seq(ConvSeq::User, ConvSeq::Exact, ConvFn) : bad;
         if (q->nullp)
             return at->nullp ? seq(ConvSeq::Standard, ConvSeq::Exact, Pointer)
                 : zero_literal(a)
@@ -2148,7 +2152,6 @@ class_ref:
             return bad;
         }
         if (at->is_integer() && zero_literal(a)) return seq(ConvSeq::Standard, ConvSeq::Conversion);
-        if (cxx() && at->is_class()) return !std_only && has_conversions(at) ? seq(ConvSeq::User, ConvSeq::Exact, ConvFn) : bad;
         return bad;
     }
     if (q->is_struct()) {

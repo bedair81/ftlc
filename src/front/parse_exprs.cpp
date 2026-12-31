@@ -404,25 +404,36 @@ bool Parser::lvalue_behind_comma(const Expr* e) {
     return e->kind == ExprKind::Deref && e->a->kind != ExprKind::AddrOf;
 }
 
-bool Parser::arm_converts_to_class(Expr* x, Type* ct) {
+bool Parser::arm_converts_to_class(Expr* x, Type* ct, bool inherited) {
     if (x->ty->kind == TypeKind::Void) return false;
     if (x->ty->is_class() && (x->ty->sd == ct->sd || is_base_of(ct, x->ty, nullptr))) return true;
     if (x->ty->is_class() && is_base_of(x->ty, ct, nullptr)) return false;
-    if (x->ty->is_class() && has_conversion_to(x, ct)) return true;
+    // An inherited constructor is a user-defined conversion already, so no conversion function of `x` may come first.
+    if (x->ty->is_class() && !inherited && has_conversion_to(x, ct)) return true;
     if (is_function_wrapper(ct)) return true;
-    if (ct->sd->str_view) return !x->ty->is_class() || x->ty->sd->std_string || string_like_base(x->ty);
+    if (ct->sd->str_view)
+        return !x->ty->is_class() || (!inherited && x->ty->sd->std_string) || string_like_base(x->ty);
+    // The library deletes the constructor from nullptr in every C++ version, and the search below would find it.
+    if (!(inherited && x->ty->is_class())
+        && (ct->sd->std_string || lib_tmpl(ct, "basic_string") || lib_tmpl(ct, "__ftl_ustring_view")))
+        return conv_seq(nullptr, ct, x, false).viable();
     Vec<Func*> ctors;
     for (Func* m : ct->sd->methods)
         if (m->is_ctor) ctors.push_back(m);
     Vec<Expr*> one{x};
     if (!ct->sd->member_templates.empty()) add_member_templates(ct, ct->sd->name, one, ctors, false);
-    erase_if(ctors, [](Func* f) { return f->is_explicit; });
+    // The constructor is a user-defined conversion already, so its argument may not need a second one.
+    erase_if(ctors, [&](Func* f) {
+        return f->is_explicit
+            || (f->ty->params.size() > f->hidden
+                && conv_seq(f, f->ty->params[f->hidden], x, false, true, true).kind != ConvSeq::Standard);
+    });
     Vec<Expr*> full{pointee_obj(ct, int_lit(0, ptr(ct), x->loc)), x};
     if (!ctors.empty() && pick_overload(ctors, full, x->loc, nullptr, ct->sd->name)) return true;
     Type* ib = ct->sd->inherit_ctors;
     return ib && ib->is_struct() && ib->sd != ct->sd
         && !(x->ty->is_class() && (x->ty->sd == ib->sd || is_base_of(ib, x->ty, nullptr)))
-        && arm_converts_to_class(x, ib);
+        && arm_converts_to_class(x, ib, true);
 }
 
 Expr* Parser::conditional() {
@@ -509,8 +520,10 @@ void Parser::cond_decltype(Expr* a, Expr* b) {
     if (ua->is_struct() || ub->is_struct()) {
         if (!ua->is_struct() || !ub->is_struct()) {
             bool sa = ua->is_struct();
-            if ((sa ? cva : cvb) && !is_i128(sa ? ua : ub) && conv_seq(nullptr, sa ? ua : ub, sa ? b : a, false).viable())
-                cond_dt_ = qual(sa ? ua : ub, sa ? cva : cvb);
+            Type* cls = sa ? ua : ub;
+            Expr* other = sa ? b : a;
+            if ((sa ? cva : cvb) && !is_i128(cls) && arm_converts_to_class(other, cls))
+                cond_dt_ = qual(cls, sa ? cva : cvb);
             return;
         }
         bool ab = base_or_lib_base(ua, ub), ba = !ab && base_or_lib_base(ub, ua);
@@ -572,6 +585,11 @@ Expr* Parser::conditional_parse(Expr* c) {
           Types::display(b->ty));
 }
 
+[[noreturn]] static void cond_types_convert_both_ways(const Expr* c, const Expr* a, const Expr* b) {
+    fatal(c->loc, "operands to '?:' convert to each other's types '{}' and '{}'", Types::display(a->ty),
+          Types::display(b->ty));
+}
+
 Expr* Parser::omitted_middle_arm(Expr*& c) {
     i64 cval;
     if (!fn_ || (c->ty->is_integer() && constant_int(c, &cval))) {
@@ -611,22 +629,41 @@ Expr* Parser::finish_cond(Expr* c, Expr* a, Expr* b, const CondSyntax& syntax) {
         if (folded_var(b)) b = use_var(b->var, b->loc);
         a = use_var(a->var, a->loc);
     } else if (cxx() && fn_ && folded_const_beside_lvalue(b, a)) b = use_var(b->var, b->loc);
+    bool strict = soft_depth > 0 || !in_runtime();
     auto ref_conv = [&](Expr*& x, Expr*& y) {
+        bool xv = y->xvalue || comma_last(y)->xvalue;
         bool folded = fn_ && y->kind == ExprKind::Int && y->var && !y->var->nttp && y->var->ty->kind != TypeKind::Ref;
-        if (!x->ty->is_class() || (!folded && !lvalue_like(y)) || y->xvalue || comma_last(y)->xvalue || y->bit_width
+        if (!x->ty->is_class() || (!folded && !lvalue_like(y)) || y->bit_width
             || y->ty->kind == TypeKind::Array || y->ty->kind == TypeKind::Func || y->ty->kind == TypeKind::Void
             || (y->ty->is_class() && (x->ty->sd == y->ty->sd || is_base_of(x->ty, y->ty, nullptr) || is_base_of(y->ty, x->ty, nullptr))))
             return;
         u8 ycv = (obj_const(y) ? Type::cv_const : 0) | (obj_vol(y) ? Type::cv_volatile : 0);
-        Func* m = operand_conversion(x, [&](Type* r) {
-            return r->kind == TypeKind::Ref && !r->rref && same_type(Types::unqual(r->base), Types::unqual(y->ty))
-                && !((r->pcv | r->base->cv) & ~ycv & (Type::cv_const | Type::cv_volatile));
-        });
+        Type* to = qual(Types::unqual(y->ty), ycv);
+        Type* to_ref = ref(to);
+        to_ref->rref = xv;
+        instantiate_conversion(x->ty, to_ref);
+        // A `const int* const&` also binds to an `int*`, but a function that returns the same type is the better match.
+        auto binding = [&](bool same) {
+            return operand_conversion(x, [&](Type* r) {
+                return r->kind == TypeKind::Ref && r->rref == xv
+                    && (!same || same_type(Types::unqual(r->base), Types::unqual(to)))
+                    && qual_converts(ptr(qual(r->base, r->pcv | r->base->cv)), ptr(to));
+            });
+        };
+        Func* m = binding(true);
+        if (!m) m = binding(false);
         if (!m) return;
-        x = conversion_call(m, x, x->loc);
         if (folded) y = use_var(y->var, y->loc);
+        if (strict) instantiate_conversion(y->ty, x->ty);
+        if (strict && arm_converts_to_class(y, x->ty)) cond_types_convert_both_ways(c, a, b);
+        x = conversion_call(m, x, x->loc);
+        if (!same_type(Types::unqual(x->ty), Types::unqual(to))) {
+            x = pun(un(ExprKind::Deref, to, cast(addr_of(x), ptr(to))));
+            if (xv) x = as_xvalue(x);
+        }
     };
     if (cxx() && (a->ty->is_class() || b->ty->is_class()) && !same_type(a->ty, b->ty)) {
+        complete_lazy(a->ty), complete_lazy(b->ty);
         ref_conv(a, b);
         if (b->ty->is_class() && !same_type(a->ty, b->ty)) ref_conv(b, a);
     }
@@ -805,58 +842,29 @@ Expr* Parser::finish_cond(Expr* c, Expr* a, Expr* b, const CondSyntax& syntax) {
             return arms_into(tv, cb, cc);
         }
     }
-    if (cxx() && (a->ty->is_class() || b->ty->is_class()) && !same_type(a->ty, b->ty) &&
-        a->ty->kind != TypeKind::Void && b->ty->kind != TypeKind::Void) {
-        auto scalar_conv = [&](Expr*& x, Expr* y) {
-            Type *to = y->ty, *cls = x->ty;
-            bool to_ptr = to->kind == TypeKind::Ptr;
-            if (!x->ty->is_class() || !(to->is_arith() || is_sf(to) || to_ptr) || is_i128(x->ty) || is_sf(x->ty))
-                return false;
-            instantiate_conversion(x->ty, to);
-            Func* m = operand_conversion(x, [&](Type* r) { return same_type(Types::unqual(unref(r)), Types::unqual(to)); });
-            bool exact = m;
-            if (!m && !to_ptr && !(Types::unqual(to)->is_enum && arm_converts_to_class(y, cls)))
-                m = operand_conversion(x, [&](Type* r) { return unref(r)->is_arith() || is_sf(unref(r)); });
-            if (!m) return false;
-            if (!exact && m->inst_of && arm_converts_to_class(y, cls)) return false;
-            if (!exact && m->inst_of && (soft_depth > 0 || !in_runtime())) {
-                int n = 0;
-                for (Type* t : {Types::int_type, Types::uint_type, Types::long_type, Types::ulong_type, Types::llong_type,
-                                Types::ullong_type, Types::float_type, Types::double_type, Types::ldouble_type}) {
-                    instantiate_conversion(x->ty, t);
-                    n += operand_conversion(x, [&](Type* r) { return same_type(Types::unqual(unref(r)), t); }) != nullptr;
-                }
-                if (n > 1)
-                    cond_types_differ(c, a, b);
-            }
-            if ((soft_depth > 0 || !in_runtime()) && arm_converts_to_class(y, cls))
-                fatal(c->loc, "operands to '?:' convert to each other's types '{}' and '{}'",
-                      Types::display(a->ty), Types::display(b->ty));
-            x = conversion_call(m, x, x->loc);
-            if ((to->is_arith() || is_sf(to)) && !arm_converts_to_class(y, cls)) x = cast(x, Types::unqual(to));
-            return true;
+    auto unlike_classes = [&] {
+        return cxx() && (a->ty->is_class() || b->ty->is_class()) && !same_type(a->ty, b->ty)
+            && a->ty->kind != TypeKind::Void && b->ty->kind != TypeKind::Void;
+    };
+    if (unlike_classes()) {
+        cond_dt_prv_ |= decltype_depth_ > 0;
+        auto to_other = [&](Expr*& x, Expr* y) {
+            Type* to = Types::unqual(y->ty);
+            bool builtin = to->is_scalar() || to->mem_of || is_sf(to);
+            if (vector_bool_element(y) && !obj_const(y)) builtin = false;  // vector<bool>::reference is a class
+            if (!real_class(x->ty) || !builtin || !converts(x, to)) return;
+            if (strict && arm_converts_to_class(y, x->ty)) cond_types_convert_both_ways(c, a, b);
+            x = scalar_prvalue(cast(x, to));
         };
-        if (!scalar_conv(a, b)) scalar_conv(b, a);
-        auto closure_fp = [&](Expr* x) -> Expr* {
-            if (!is_captureless(x->ty) || generic_lambdas_.contains(x->ty->sd)) return nullptr;
-            for (Func* m : x->ty->sd->methods)
-                if (m->method == S_operator_call && m->ty->base != auto_ret_ && m->ty->base != decltype_auto_ret_)
-                    return comma(cast(x, void_type), closure_to_fn_ptr(x->ty, visible_func_type(m), x->loc));
-            return nullptr;
-        };
-        Expr* fa = a->ty->is_class() ? closure_fp(a) : nullptr;
-        Expr* fb = b->ty->is_class() ? closure_fp(b) : nullptr;
-        if (fa && (fb || b->ty->is_ptr()) && same_type(fa->ty, fb ? fb->ty : b->ty)) a = fa;
-        if (fb && (a->ty->is_ptr()) && same_type(fb->ty, a->ty)) b = fb;
+        to_other(a, b);
+        to_other(b, a);
     }
-    if (cxx() && (a->ty->is_class() || b->ty->is_class()) && !same_type(a->ty, b->ty)
-        && a->ty->kind != TypeKind::Void && b->ty->kind != TypeKind::Void) {
+    if (unlike_classes()) {
         if (a->ty->is_class() && b->ty->is_class())
             instantiate_conversion(a->ty, b->ty), instantiate_conversion(b->ty, a->ty);
-        if ((soft_depth > 0 || !in_runtime()) && a->ty->is_class() && b->ty->is_class() && arm_converts_to_class(a, b->ty)
+        if (strict && a->ty->is_class() && b->ty->is_class() && arm_converts_to_class(a, b->ty)
             && arm_converts_to_class(b, a->ty))
-            fatal(c->loc, "operands to '?:' convert to each other's types '{}' and '{}'", Types::display(a->ty),
-                  Types::display(b->ty));
+            cond_types_convert_both_ways(c, a, b);
         for (Type* ct : {a->ty, b->ty}) {
             if (!ct->is_class() || !arm_converts_to_class(ct == a->ty ? b : a, ct)) continue;
             Var* tv = prvalue_temp(ct, c->loc);
@@ -870,27 +878,8 @@ Expr* Parser::finish_cond(Expr* c, Expr* a, Expr* b, const CondSyntax& syntax) {
             return arms_into(tv, ca, cb);
         }
     }
-    if (Expr *xa, *xb; cxx() && a->ty->is_class() && b->ty->is_class() && !same_type(a->ty, b->ty)
-        && (xa = builtin_operand(a, false, c->loc)) != a && (xb = builtin_operand(b, false, c->loc)) != b)
-        a = cast(xa, promote(Types::unqual(xa->ty))), b = cast(xb, promote(Types::unqual(xb->ty)));
-    else if (cxx() && a->ty->is_class() && b->ty->is_class() && !same_type(a->ty, b->ty) && !any_string) {
-        auto to_ptr = [&](Expr* x) -> Expr* {
-            Vec<Func*> fs, hiders;
-            Func* one = nullptr;
-            if (x->ty->is_struct() && x->ty->sd) conversion_functions(x->ty, fs, hiders);
-            for (Func* f : fs)
-                if (!f->is_explicit && Types::unqual(unref(f->ty->base))->is_ptr()) {
-                    if (one) return nullptr;
-                    one = f;
-                }
-            return one ? conversion_call(one, x, x->loc) : nullptr;
-        };
-        if (Expr *pa = to_ptr(a), *pb = pa ? to_ptr(b) : nullptr; pb) {
-            Type *ta = Types::unqual(pa->ty), *tb = Types::unqual(pb->ty);
-            if (same_type(ta, tb) || qual_combined_ptr(ta, tb) || composite_ptr(ta, tb)) a = pa, b = pb;
-        }
-    }
     if (any_string) return string_result();
+    if (unlike_classes() && (real_class(a->ty) || real_class(b->ty))) cond_builtin(c, a, b);
     a = rvalue(a);
     b = rvalue(b);
     if (cxx() && (a->ty->kind == TypeKind::Void) != (b->ty->kind == TypeKind::Void)) {
@@ -993,6 +982,119 @@ Expr* Parser::finish_cond(Expr* c, Expr* a, Expr* b, const CondSyntax& syntax) {
     e->b = t->kind == TypeKind::Void ? a : cast(a, t);
     e->c = t->kind == TypeKind::Void ? b : cast(b, t);
     return e;
+}
+
+Type* Parser::unnamed_class() {
+    if (unnamed_class_) return unnamed_class_;
+    unnamed_class_ = arena().make<Type>();
+    unnamed_class_->kind = TypeKind::Struct;
+    unnamed_class_->align = 1;
+    unnamed_class_->sd = arena().make<StructDef>();
+    unnamed_class_->sd->name = interner().intern("<unnamed>");
+    return unnamed_class_;
+}
+
+// [expr.cond]/6 and [over.built]: T(T, T) for each pointer, member pointer and scoped enumeration type T
+// that an operand converts to, and one candidate for each pair of promoted arithmetic types.
+void Parser::cond_builtin(const Expr* c, Expr*& a, Expr*& b) {
+    struct Target {
+        Type* to;
+        ConvSeq seq;
+    };
+    Expr* arms[] = {a, b};
+    Vec<Type*> common;
+    Vec<Type*> arith{int_type, uint_type, long_type, ulong_type, llong_type, ullong_type, float_type, double_type,
+                     ldouble_type};
+    auto add = [](Vec<Type*>& to, Type* t) {
+        if (t && none_of(to, [&](Type* u) { return same_type(t, u); })) to.push_back(t);
+    };
+    Vec<Type*> given[2];
+    for (Expr* x : arms) {
+        Vec<Type*>& from = given[x == b];
+        if (real_class(x->ty)) {
+            Vec<Func*> fs, hiders;
+            conversion_functions(x->ty, fs, hiders);
+            for (Func* f : fs)
+                if (Type* t = unref(f->ty->base); !f->is_explicit && !f->inst_of)
+                    from.push_back(t->kind == TypeKind::Array  ? ptr(t->base)
+                                   : t->kind == TypeKind::Func ? ptr(t)
+                                                               : Types::unqual(t));
+            if (Expr* p = closure_as_fn_ptr(x, x->loc)) from.push_back(p->ty);
+        } else from.push_back(Types::unqual(decayed_type(x)));
+        for (Type* t : from)
+            if (t->mem_of || (t->is_ptr() && !t->nullp) || scoped_enum(t)) add(common, t);
+            else if (t->is_arith() || is_sf(t)) add(arith, promote(t));
+    }
+    for (usize n = common.size(), i = 0; i < n; ++i)
+        for (usize j = 0; j < i; ++j) {
+            Type *x = common[i], *y = common[j];
+            if (x->mem_of && y->mem_of) {
+                if (x->kind == y->kind) add(common, composite_member_ptr(x, y));
+            } else if (x->is_ptr() && y->is_ptr()) {
+                add(common, qual_combined_ptr(x, y)), add(common, composite_ptr(x, y));
+            }
+        }
+    // Two conversions that implicit_seq allows, but not C++.
+    auto only_ftlc = [&](const Expr* x, const Type* t) {
+        if (!t->is_ptr()) return false;
+        return string_literal_type(x) ? !(Types::pointee_cv(t) & Type::cv_const)
+                                      : x->ty->is_ptr() && !x->ty->nullp && x->ty->base->kind == TypeKind::Void
+                                            && t->base->kind != TypeKind::Void;
+    };
+    auto viable = [&](const Vec<Type*>& types, Expr* x) {
+        Vec<Target> v;
+        for (Type* t : types)
+            if (ConvSeq q = implicit_seq(x, t); q.viable() && q.kind != ConvSeq::Ellipsis && !only_ftlc(x, t))
+                v.push_back({t, q});
+        return v;
+    };
+    auto same_for_both = [&](const Vec<Type*>& types) {
+        Vec<Pair<Target, Target>> v;
+        for (const Target& l : viable(types, a))
+            for (const Target& r : viable({l.to}, b)) v.push_back({l, r});
+        return v;
+    };
+    Vec<Pair<Target, Target>> cs = same_for_both(common);
+    if (Vec<Target> ls = viable(arith, a), rs = ls.empty() ? Vec<Target>{} : viable(arith, b); !rs.empty())
+        for (const Target& l : ls)
+            for (const Target& r : rs) cs.push_back({l, r});
+    if (cs.empty()) cond_types_differ(c, a, b);
+    auto better = [&](const Pair<Target, Target>& x, const Pair<Target, Target>& y) {
+        int l = compare_ics(x.first.seq, y.first.seq), r = compare_ics(x.second.seq, y.second.seq);
+        return l >= 0 && r >= 0 && l + r > 0;
+    };
+    usize w = 0;
+    for (usize i = 1; i < cs.size(); ++i)
+        if (!better(cs[w], cs[i])) w = i;
+    auto [l, r] = cs[w];
+    // An operand such as nullptr also converts to the pointers to all the types that neither operand names. As in GCC
+    // and Clang, that does not count if an operand has a function for the type that was found, unless a template of one
+    // operand gives such a pointer and the other operand has no function for that type. Only one shape of type is
+    // tried, so some operands with conversion templates that GCC and Clang call ambiguous are accepted.
+    auto has_function = [](const ConvSeq& q) {
+        return q.user && Types::unqual(unref(q.user->ty->base)) != nullptr_type;
+    };
+    // Two templates of one operand that are equally good make the conversion ambiguous, and then it has no `user`.
+    auto by_template = [](const ConvSeq& q) {
+        return q.kind == ConvSeq::Ambiguous || (q.user && q.user->inst_of);
+    };
+    bool from_a = has_function(l.seq), from_b = has_function(r.seq);
+    auto gives = [&](const Vec<Type*>& from) { return any_of(from, [&](Type* t) { return same_type(t, l.to); }); };
+    Type* unnamed = qual(unnamed_class(), Type::cv_const | Type::cv_volatile); // T* and const T* convert to it
+    if (!from_a || !from_b)
+        for (const auto& other : same_for_both({l.to->mem_of ? member_ptr_type(l.to->mem_of, unnamed) : ptr(unnamed)}))
+            if (((!from_a && !from_b) || (by_template(other.first.seq) && !gives(given[1]))
+                 || (by_template(other.second.seq) && !gives(given[0])))
+                && !better(cs[w], other))
+                cond_types_differ(c, a, b);
+    for (usize i = 0; i < cs.size(); ++i)
+        if (i != w && !better(cs[w], cs[i])) {
+            bool second = same_type(l.to, cs[i].first.to);
+            fatal(c->loc, "'{}' in an operand of '?:' converts to both '{}' and '{}'", Types::display(arms[second]->ty),
+                  Types::display((second ? r : l).to), Types::display((second ? cs[i].second : cs[i].first).to));
+        }
+    // The result is a prvalue, also if both conversion functions return a reference.
+    a = scalar_prvalue(cast(a, l.to)), b = scalar_prvalue(cast(b, r.to));
 }
 
 bool Parser::cond_no_common(const Expr* a, const Expr* b) {

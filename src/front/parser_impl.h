@@ -4506,6 +4506,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     Type* bitint_type(u32 n, bool uns);
     bool wide_constant(const Expr* e) { return e->kind == ExprKind::InitList && is_rt_scalar(e->ty); }
     bool is_rt_scalar(Type* t) { return is_i128(t) || is_cplx(t) || is_sf(t); }
+    bool real_class(Type* t) { return t->is_class() && !is_rt_scalar(t); }
     bool value_temp(Type* t) { return t->is_scalar() || is_rt_scalar(t); }
     bool int_unsigned(Type* t) { return is_i128(t) ? i128_unsigned(t) : t->is_unsigned(); }
     static u32 bi_limbs(const Type* t) { return t->size / 8; }
@@ -4549,7 +4550,7 @@ class Parser : TokenCursor, ParseState, SoftState {
         bool lv = lvalue_like(e)
             || ((k == ExprKind::Assign || k == ExprKind::PreInc || k == ExprKind::Comma || k == ExprKind::Cond)
                 && designates_lvalue(e));
-        return lv && e->ty->is_scalar() && e->ty->kind != TypeKind::Ref ? un(ExprKind::Cast, Types::unqual(e->ty), e) : e;
+        return lv && value_temp(e->ty) && e->ty->kind != TypeKind::Ref ? un(ExprKind::Cast, Types::unqual(e->ty), e) : e;
     }
     Expr* explicit_cast(Expr* e, Type* to);
     bool static_cast_classes_ok(Expr* v, Type* ty);
@@ -5233,7 +5234,7 @@ class Parser : TokenCursor, ParseState, SoftState {
         return e;
     }
     static bool lvalue_behind_comma(const Expr* e);
-    bool arm_converts_to_class(Expr* x, Type* ct);
+    bool arm_converts_to_class(Expr* x, Type* ct, bool inherited = false);
     static bool both_xvalues(const Expr* a, const Expr* b) {
         return (a->xvalue || comma_last(a)->xvalue) && (b->xvalue || comma_last(b)->xvalue);
     }
@@ -5251,6 +5252,10 @@ class Parser : TokenCursor, ParseState, SoftState {
     usize range_tmark_ = ~usize(0);
     Type* cond_dt_ = nullptr;
     void cond_decltype(Expr* a, Expr* b);
+    void cond_builtin(const Expr* c, Expr*& a, Expr*& b);
+    Type* unnamed_class_ = nullptr;
+    // A class type that no program can name.
+    Type* unnamed_class();
     Type* qual_combined_ptr(Type* a, Type* b);
 
     Type* composite_ptr(Type* a, Type* b);

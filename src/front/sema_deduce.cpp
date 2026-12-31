@@ -590,6 +590,8 @@ bool Parser::deduce_conv(TemplateDef* td, Type* to, Vec<TArg>& out, TBound& boun
     if (a->kind == TypeKind::Ref) {
         a = pointee(a);
         if (!p_ref) a = Types::unqual(a);
+        // `int* const&` also binds to the pointer that `operator T*&()` returns.
+        else if (p->is_ptr() || p->mem_of) a = qual(Types::unqual(a), a->cv & p->cv);
     } else {
         p = p->kind == TypeKind::Array ? ptr(p->base) : p->kind == TypeKind::Func ? ptr(p) : Types::unqual(p);
         a = Types::unqual(a);
